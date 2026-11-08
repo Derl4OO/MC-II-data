@@ -171,46 +171,86 @@ def conditional_limits(tags, limit):
 # Built-up areas are approximated by OSM landuse polygons (residential, retail, commercial),
 # rasterised into ~100 m cells.
 CELL_LAT, CELL_LON = 0.0009, 0.0013
-URBAN_FILTER = ["w/landuse=residential,retail,commercial"]
+# "a/" = areas: closed ways AND multipolygon relations (bigger villages are often relations – they were missed
+# before, so roads there got 90 instead of 50, e.g. Kožušany, Julien 8. 11.).
+URBAN_FILTER = ["a/landuse=residential,retail,commercial"]
+# Fallback where landuse is not drawn at all: many buildings close together = a village. Only for these
+# countries (building data of all of Europe would be too big for the build).
+BUILDING_COUNTRIES = {"cz", "sk"}
+BUILDINGS_PER_CELL = 4
 
 def extract_urban(work):
     for pbf in sorted(glob.glob("*.osm.pbf")):
         c = os.path.basename(pbf).split(".")[0]
         try:
             subprocess.run(["osmium", "tags-filter", pbf, *URBAN_FILTER, "-o", f"urban-{c}.pbf", "--overwrite"], check=True)
-            subprocess.run(["osmium", "add-locations-to-ways", f"urban-{c}.pbf", "-f", "opl,add_metadata=false",
-                            "-o", os.path.join(work, f"urban-{c}.opl"), "--overwrite"], check=True)
+            subprocess.run(["osmium", "export", f"urban-{c}.pbf", "-f", "geojsonseq", "--geometry-types=polygon",
+                            "-o", os.path.join(work, f"urban-{c}.geojsonseq"), "--overwrite"], check=True)
         except (OSError, subprocess.CalledProcessError) as error:
             print("Zástavbu se nepodařilo vybrat:", error)
+        if c not in BUILDING_COUNTRIES:
+            continue
+        try:
+            subprocess.run(["osmium", "tags-filter", pbf, "w/building", "-o", f"buildings-{c}.pbf", "--overwrite"], check=True)
+            subprocess.run(["osmium", "add-locations-to-ways", f"buildings-{c}.pbf", "-f", "opl,add_metadata=false",
+                            "-o", os.path.join(work, f"buildings-{c}.opl"), "--overwrite"], check=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            print("Budovy se nepodařilo vybrat:", error)
+
+def _fill_ring(cells, pts):
+    """Marks the ~100 m cells inside one closed ring (scanline fill) and the ring's own corners."""
+    if len(pts) < 4:
+        return
+    lons = [p[0] for p in pts]; lats = [p[1] for p in pts]
+    x0, x1 = math.floor(min(lons) / CELL_LON), math.floor(max(lons) / CELL_LON)
+    y0, y1 = math.floor(min(lats) / CELL_LAT), math.floor(max(lats) / CELL_LAT)
+    if (x1 - x0 + 1) * (y1 - y0 + 1) > 40000:
+        return  # absurdly large area (mapping error)
+    edges = list(zip(pts, pts[1:]))
+    for cy in range(y0, y1 + 1):
+        py = (cy + 0.5) * CELL_LAT
+        xs = sorted(xi + (py - yi) * (xj - xi) / (yj - yi)
+                    for (xi, yi), (xj, yj) in edges if (yi > py) != (yj > py))
+        for k in range(0, len(xs) - 1, 2):
+            for cx in range(math.floor(xs[k] / CELL_LON - 0.5) + 1, math.floor(xs[k + 1] / CELL_LON - 0.5) + 1):
+                cells.add((cx, cy))
+    for lo, la in pts:
+        cells.add((math.floor(lo / CELL_LON), math.floor(la / CELL_LAT)))
 
 def build_urban_cells(work):
     cells = set()
-    for path in sorted(glob.glob(os.path.join(work, "urban-*.opl"))):
+    for path in sorted(glob.glob(os.path.join(work, "urban-*.geojsonseq"))):
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip().lstrip("\x1e")
+                if not line:
+                    continue
+                try:
+                    geometry = json.loads(line).get("geometry") or {}
+                except ValueError:
+                    continue
+                polygons = geometry.get("coordinates") or []
+                if geometry.get("type") == "Polygon":
+                    polygons = [polygons]
+                for polygon in polygons:
+                    if polygon:
+                        _fill_ring(cells, [tuple(p[:2]) for p in polygon[0]])  # outer ring; holes ignored
+    landuse = len(cells)
+    # Building fallback: a cell with several buildings counts as built-up.
+    counts = {}
+    for path in sorted(glob.glob(os.path.join(work, "buildings-*.opl"))):
         with open(path, encoding="utf-8") as f:
             for line in f:
                 if not line.startswith("w"):
                     continue
-                _, _, tags, nodes = parse_line(line)
-                pts = [(n[1], n[2]) for n in nodes or [] if n[1] is not None and n[2] is not None]
-                if len(pts) < 4 or pts[0] != pts[-1]:
-                    continue  # only closed areas
-                lons = [p[0] for p in pts]; lats = [p[1] for p in pts]
-                x0, x1 = math.floor(min(lons) / CELL_LON), math.floor(max(lons) / CELL_LON)
-                y0, y1 = math.floor(min(lats) / CELL_LAT), math.floor(max(lats) / CELL_LAT)
-                if (x1 - x0 + 1) * (y1 - y0 + 1) > 40000:
-                    continue  # absurdly large area (mapping error)
-                # Scanline fill: for each cell row, the edge crossings at the row's centre line.
-                edges = list(zip(pts, pts[1:]))
-                for cy in range(y0, y1 + 1):
-                    py = (cy + 0.5) * CELL_LAT
-                    xs = sorted(xi + (py - yi) * (xj - xi) / (yj - yi)
-                                for (xi, yi), (xj, yj) in edges if (yi > py) != (yj > py))
-                    for k in range(0, len(xs) - 1, 2):
-                        for cx in range(math.floor(xs[k] / CELL_LON - 0.5) + 1, math.floor(xs[k + 1] / CELL_LON - 0.5) + 1):
-                            cells.add((cx, cy))
-                # small areas: make sure the polygon's own corners count too
-                for lo, la in pts:
-                    cells.add((math.floor(lo / CELL_LON), math.floor(la / CELL_LAT)))
+                _, _, _, nodes = parse_line(line)
+                first = next((n for n in nodes or [] if n[1] is not None and n[2] is not None), None)
+                if first is None:
+                    continue
+                key = (math.floor(first[1] / CELL_LON), math.floor(first[2] / CELL_LAT))
+                counts[key] = counts.get(key, 0) + 1
+    cells.update(key for key, count in counts.items() if count >= BUILDINGS_PER_CELL)
+    print(f"Zástavba: {landuse} buněk z ploch, {len(cells) - landuse} navíc podle budov")
     return cells
 
 # --- Village / town signs (start and end of a built-up area) ---
