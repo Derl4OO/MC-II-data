@@ -49,7 +49,7 @@ PALETTES = {
         "label": "#efe8dc", "label_soft": "#b8ad9c", "halo": "#1f1c19", "water_label": "#7f9fba", "peak": "#c9a27a",
         "poi": "#e8620f", "poi_stroke": "#1f1c19",
         "protected": "#5f8a52", "tunnel": "#3b3630", "outline": "#35302a", "wetland": "#202722",
-        "curve1": "#d9873a", "curve2": "#c9302c", "shadow": "#000000", "highlight": "#3a342c",
+        "curve1": "#6f74d8", "curve2": "#a9adf5", "shadow": "#000000", "highlight": "#3a342c",
     },
 }
 
@@ -83,7 +83,7 @@ _LIGHT_COOL = {"background": "#f4f2ec", "wood": "#dbe6d1", "grass": "#e4ecd9", "
           "minor_case": "#dbd5ca", "tunnel": "#e4dfd6", "rail": "#c9c4bb", "boundary": "#a79cb6",
           "label": "#2a2722", "label_soft": "#6b665c", "halo": "#f4f2ec", "water_label": "#3f6f86", "peak": "#7a6a55",
           "poi": "#d9733a", "poi_stroke": "#ffffff", "protected": "#7c9a6a",
-          "curve1": "#c7704f", "curve2": "#b0402e", "curve_opacity": 0.3, "shadow": "#8a7a65", "highlight": "#fffaf0", "hillshade": 0.22}
+          "curve1": "#8a8ee6", "curve2": "#4b50c0", "curve_opacity": 0.3, "shadow": "#8a7a65", "highlight": "#fffaf0", "hillshade": 0.22}
 # Warmer and livelier than the first version (Julien 3. 11.: "moc studená / šedá").
 _LIGHT = {"background": "#f6f1e6", "wood": "#cde1ba", "grass": "#dbeac7", "residential": "#efe6d7", "farmland": "#f4eede",
           "industrial": "#ece5dc", "cemetery": "#d9e6cc", "wetland": "#d9e8d6", "water": "#b6daeb", "waterway": "#96c7e2",
@@ -92,7 +92,7 @@ _LIGHT = {"background": "#f6f1e6", "wood": "#cde1ba", "grass": "#dbeac7", "resid
           "minor_case": "#d9ccb8", "tunnel": "#e6dccd", "rail": "#c7bdb0", "boundary": "#a593b3",
           "label": "#2b261f", "label_soft": "#6a5f50", "halo": "#f6f1e6", "water_label": "#2f6d93", "peak": "#7a5b3a",
           "poi": "#d9733a", "poi_stroke": "#ffffff", "protected": "#6f9a5a",
-          "curve1": "#d0703f", "curve2": "#b8402e", "curve_opacity": 0.32, "shadow": "#8a6f52", "highlight": "#fffaf0", "hillshade": 0.26}
+          "curve1": "#8a8ee6", "curve2": "#4b50c0", "curve_opacity": 0.32, "shadow": "#8a6f52", "highlight": "#fffaf0", "hillshade": 0.26}
 _DARK = {"background": "#211f1b", "wood": "#262c21", "grass": "#262b20", "residential": "#2a2721", "farmland": "#22201c",
          "industrial": "#2b2823", "cemetery": "#252a20", "wetland": "#222823", "water": "#1b2b35", "waterway": "#25445a",
          "building": "#322e27", "outline": "#3c372f", "motorway": "#73603f", "motorway_case": "#15130f",
@@ -101,6 +101,7 @@ _DARK = {"background": "#211f1b", "wood": "#262c21", "grass": "#262b20", "reside
          "label": "#efe8db", "label_soft": "#b9ad99", "halo": "#211f1b", "water_label": "#86a8bd", "peak": "#c9a27a",
          "poi": "#e8843f", "poi_stroke": "#211f1b", "protected": "#5f8a52",
          "curve1": "#d9873a", "curve2": "#c9302c", "curve_opacity": 0.35, "shadow": "#000000", "highlight": "#3a342c", "hillshade": 0.2}
+# Winding roads in the brand violet from the app icon („Fialová cesta“, Julien 19. 11.; was orange-red).
 _FOCUS_HIDE = ["poi-rider-name", "places", "protected-line", "protected-name", "peak", "pass", "building", "wetland",
                "cemetery", "industrial", "oneway", "water-name"]
 LOOKS = {
