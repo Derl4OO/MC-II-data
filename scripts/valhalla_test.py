@@ -1,7 +1,7 @@
 """Test of our Valhalla route server with the apps' own rules: Rychlá, Normální (no motorways) and Zábavná
 (alternatives + 14 detours beside the straight line, our bend count, at most half the roads shared with Normální,
 no loops). Test 3: the time limit also allows 1.25x Normální (Valhalla's Normální is slow on long trips), an already
-curvy route needs only 10 % more bends, and when no detour passes the strict rules the best one that still has
+curvy route needs 20 % more bends (10 % until N5), and when no detour passes the strict rules the best one that still has
 more bends and differs from Normální is used, so Zábavná is never the same as the other routes.
 
 Destinations given by name ("to_place") are looked up in our own catalogue of towns and villages (MC-II-data).
@@ -165,7 +165,8 @@ def choose_fun(base, detours, normal, fast_time):
         c["shared"] = shared_share(without_ends(c["coords"]), normal["coords"])
     def rank(c):
         return c["bends"] + c["sharp"] + c["score"] * 0.3 - max(0, c["duration"] - fast_time) / 60 * 0.3
-    strict = max(normal["bends"] + 3, math.ceil(normal["bends"] * 1.1))
+    # At least 20 % (and 3) more bends than Normální, same as both apps (F-0565, Julien 1. 12.).
+    strict = max(normal["bends"] + 3, math.ceil(normal["bends"] * 1.2))
     for required, share in ((strict, 0.5), (normal["bends"] + 1, 0.7)):
         ok = [c for c in candidates if c["bends"] >= required and c["shared"] <= share]
         if ok: return max(ok, key=rank)
