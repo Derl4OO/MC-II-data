@@ -1,10 +1,10 @@
 {
   "routing": {
     "provider": "valhalla",
-    "url": "https://valhalla1.openstreetmap.de",
-    "key": "",
-    "fallback": "mapbox",
-    "_info": "TEST (4. 11. 2026): veřejný server FOSSGIS – jen pro testování pár lidí, ne pro vydání. fallback \"mapbox\" (R3, 2. 12. 2026): Mapbox jen jako záloha, dokud nepřepneme na Stadii, pak \"none\". Od iOS 0.8.33 / Android 0.5.34 provider \"mapbox\" Mapbox nezapne (F-0365)."
+    "url": "https://api-eu.stadiamaps.com/route/v1",
+    "key": "94aedba4-e61f-44e1-849a-6638478d636f94aedba4-e61f-44e1-849a-6638478d636f94aedba4-e61f-44e1-849a-6638478d636f94aedba4-e61f-44e1-849a-6638478d636f94aedba4-e61f-44e1-849a-6638478d636f94aedba4-e61f-44e1-849a-6638478d636f94aedba4-e61f-44e1-849a-6638478d636f",
+    "fallback": "none",
+    "_info": "BETA (Julien 2. 12. 2026): Stadia Maps, evropský server, TESTOVACÍ klíč na bezplatném plánu – jen pro testery, ne pro veřejné vydání (F-0366: ostré přepnutí až po K1–K9, se Starterem a samostatným klíčem). fallback \"none\": bez tiché zálohy. Zpět: prepni_betu_stadia.py --zpet. Výměna klíče: Tools/stadia-klic.md."
   },
   "data": {
     "url": "https://pub-15c918f368aa43dc85e3ec15c72e311c.r2.dev/v1/",
