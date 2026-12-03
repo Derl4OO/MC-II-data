@@ -38,13 +38,30 @@ def inflate(path):
 HOME_TILES = set()  # road tiles CZ + SK need (kept even when the site would be too big)
 
 
+def country_of(path):
+    return os.path.basename(os.path.dirname(os.path.dirname(path)))
+
+
 def road_order(paths):
     """F-0523: a road on a border is in the tiles of both countries, each computed by its own rules. The later
     file wins, so the order is fixed: abroad alphabetically, then the home countries (CZ, SK) – a Czech road
     near the border keeps the Czech limit, not the one from Germany's or Austria's rules."""
-    def country(path):
-        return os.path.basename(os.path.dirname(os.path.dirname(path)))
-    return sorted(paths, key=lambda p: (country(p) in HOME, country(p), os.path.basename(p)))
+    return sorted(paths, key=lambda p: (country_of(p) in HOME, country_of(p), os.path.basename(p)))
+
+
+def segments(row):
+    nodes = row.get("nodes", [])
+    return {(min(a, b), max(a, b)) for a, b in zip(nodes, nodes[1:])}
+
+
+def without_same_road(existing, home_rows):
+    """F-0523: each country may cut the same OSM way differently (one piece "id" or pieces "id*100+k" split at
+    built-up areas), so ids alone do not match. Pieces already in the tile that share a stretch of road (two
+    neighbouring OSM nodes) with the home version are dropped – the home version replaces them whole."""
+    home = set()
+    for row in home_rows:
+        home |= segments(row)
+    return [r for r in existing if not (segments(r) & home)]
 
 
 def merge_roads(parts, out):
@@ -56,8 +73,12 @@ def merge_roads(parts, out):
             HOME_TILES.add(os.path.basename(path))
         target = os.path.join(folder, os.path.basename(path))
         if os.path.exists(target):
-            roads = {r["id"]: r for r in inflate(target)}
-            roads.update({r["id"]: r for r in inflate(path)})
+            rows = inflate(path)
+            existing = inflate(target)
+            if country_of(path) in HOME:
+                existing = without_same_road(existing, rows)
+            roads = {r["id"]: r for r in existing}
+            roads.update({r["id"]: r for r in rows})
             build.write_bin(target, list(roads.values()))
         else:
             shutil.copy(path, target)

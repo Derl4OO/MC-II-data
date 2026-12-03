@@ -103,5 +103,29 @@ class DirectionLimitTest(unittest.TestCase):
     def test_posted_limit_wins(self):
         self.assertEqual(self.limit(maxspeed="80", maxspeed_forward="50", maxspeed_backward="70"), 80)
 
+class BorderRoadTest(unittest.TestCase):
+    """F-0523: the home version replaces a foreign version of the same road even when cut into other pieces."""
+    def test_home_replaces_foreign_pieces(self):
+        import shutil
+        import tempfile
+        import merge
+        parts, out = tempfile.mkdtemp(), tempfile.mkdtemp()
+        try:
+            for cc in ("de", "cz"):
+                os.makedirs(os.path.join(parts, cc, "roads"))
+            road = {"lats": [0, 0, 0, 0], "lons": [0, 0, 0, 0], "kind": "secondary", "oneway": 0}
+            de = [dict(road, id=7, nodes=[1, 2, 3, 4], limit=100),        # whole way, German rules
+                  dict(road, id=8, nodes=[4, 5], limit=100)]               # joining road, only abroad
+            cz = [dict(road, id=700, nodes=[1, 2], limit=50),              # same way split at a village
+                  dict(road, id=701, nodes=[2, 3, 4], limit=90)]
+            build.write_bin(os.path.join(parts, "de", "roads", "1_1.bin"), de)
+            build.write_bin(os.path.join(parts, "cz", "roads", "1_1.bin"), cz)
+            merge.merge_roads(parts, out)
+            ids = sorted(r["id"] for r in merge.inflate(os.path.join(out, "roads", "1_1.bin")))
+            self.assertEqual(ids, [8, 700, 701])
+        finally:
+            shutil.rmtree(parts)
+            shutil.rmtree(out)
+
 if __name__ == "__main__":
     unittest.main()
