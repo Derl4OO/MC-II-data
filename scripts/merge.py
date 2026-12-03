@@ -152,6 +152,22 @@ def trim_for_pages(site, pages, countries):
     return size
 
 
+def home_missing(stats, countries):
+    """F-0688: without Czechia or Slovakia (failed build and no previous version in the cache, e.g. the first
+    run on main) the site would go out without their limits, radars, fuel and search – the deploy stops and
+    the web stays as it was. Checked per country (a sum would hide one missing country)."""
+    missing = []
+    for cc in HOME:
+        got = stats.get(cc, {})
+        if cc not in countries:
+            missing.append(f"data země {cc.upper()} (sestavení selhalo a minulá verze není)")
+        elif got.get("roads", 0) == 0 or got.get("fuel", 0) == 0:
+            missing.append(f"data země {cc.upper()} (silnice {got.get('roads', 0)}, benzinky {got.get('fuel', 0)})")
+    if sum(stats.get(cc, {}).get("cams", 0) for cc in HOME) == 0:
+        missing.append("radary v Česku a na Slovensku (0)")
+    return missing
+
+
 def main(parts, work, site, pages=None):
     out = os.path.join(site, "v1")
     os.makedirs(out, exist_ok=True)
@@ -229,6 +245,7 @@ def main(parts, work, site, pages=None):
         fatal.append("config.json chybí")
     if not os.path.exists(os.path.join(out, "style", "day.json")) and not any(p.startswith("styl mapy") for p in fatal):
         fatal.append("styl mapy chybí (v1/style/day.json)")
+    fatal += home_missing(stats, countries)
     addresses = 0
     try:
         import ruian
@@ -261,8 +278,6 @@ def main(parts, work, site, pages=None):
     report_problems(stats, countries, size if not os.environ.get("R2_BUCKET") else 0, pages_size, problems + fatal)
     if fatal:
         sys.exit("Chybí " + "; ".join(fatal) + " – nasazení zastaveno.")
-    if meta["roads"] == 0 or meta["speedCameras"] == 0 or meta["fuelStations"] == 0:
-        sys.exit("Data pro Česko a Slovensko chybí – nasazení zastaveno.")
 
 
 if __name__ == "__main__":

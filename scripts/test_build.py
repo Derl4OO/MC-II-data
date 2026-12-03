@@ -45,5 +45,29 @@ class SpeedLimitTest(unittest.TestCase):
         self.assertEqual(self.limit(maxspeed="50", zone_maxspeed="CZ:30"), 50)
 
 
+
+class HomeCountriesTest(unittest.TestCase):
+    """F-0688: without CZ or SK the deploy stops."""
+    def setUp(self):
+        import merge
+        self.check = merge.home_missing
+        self.ok = {"roads": 10, "fuel": 5, "cams": 3}
+
+    def test_both_present(self):
+        self.assertEqual(self.check({"cz": self.ok, "sk": self.ok}, ["at", "cz", "sk"]), [])
+
+    def test_country_missing(self):
+        problems = self.check({"cz": self.ok}, ["at", "cz"])
+        self.assertTrue(any("SK" in p for p in problems))
+
+    def test_country_empty(self):
+        self.assertTrue(self.check({"cz": dict(self.ok, roads=0), "sk": self.ok}, ["cz", "sk"]))
+
+    def test_no_cameras_anywhere(self):
+        self.assertTrue(self.check({"cz": dict(self.ok, cams=0), "sk": dict(self.ok, cams=0)}, ["cz", "sk"]))
+
+    def test_slovakia_without_cameras_is_fine(self):
+        self.assertEqual(self.check({"cz": self.ok, "sk": dict(self.ok, cams=0)}, ["cz", "sk"]), [])
+
 if __name__ == "__main__":
     unittest.main()

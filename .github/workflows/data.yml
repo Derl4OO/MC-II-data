@@ -51,8 +51,9 @@ jobs:
       - name: Nástroje
         run: sudo apt-get update && sudo apt-get install -y osmium-tool
       - name: Stažení OpenStreetMap (Geofabrik)
-        # F-0507: i při výpadku Geofabriku běží dál – region.py pak převezme minulou přijatou verzi země,
-        # takže země nezmizí z R2 ani z GitHub Pages (zkouška 3. 12.: Německo, curl kód 7).
+        # F-0507: i při výpadku Geofabriku běží dál – region.py pak převezme minulou přijatou verzi země
+        # (zkouška 3. 12.: Německo, curl kód 7). Bez minulé verze v mezipaměti země v datech chybí: na R2 se
+        # nic nesmaže, chybí-li Česko nebo Slovensko, merge.py nasazení zastaví (F-0688).
         continue-on-error: true
         run: curl -sSfL --retry 5 --retry-delay 30 --retry-all-errors -o ${{ matrix.country.id }}.osm.pbf https://download.geofabrik.de/${{ matrix.country.geofabrik }}-latest.osm.pbf
       - name: Minulá přijatá verze
