@@ -35,7 +35,7 @@
   "at": {
    "urban": 50,
    "rural": 100,
-   "motorroad": 130,
+   "motorroad": 100,
    "motorway": 130,
    "law": "StVO 1960 § 20"
   },
