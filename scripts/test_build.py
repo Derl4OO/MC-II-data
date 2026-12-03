@@ -69,5 +69,13 @@ class HomeCountriesTest(unittest.TestCase):
     def test_slovakia_without_cameras_is_fine(self):
         self.assertEqual(self.check({"cz": self.ok, "sk": dict(self.ok, cams=0)}, ["cz", "sk"]), [])
 
+class RoadOrderTest(unittest.TestCase):
+    """F-0523: on a border tile the home version (CZ, SK) is written last, so it wins; the rest is fixed."""
+    def test_home_last(self):
+        import merge
+        paths = [f"p/{cc}/roads/1_2.bin" for cc in ("sk", "de", "cz", "at", "pl")]
+        self.assertEqual([p.split("/")[1] for p in merge.road_order(paths)], ["at", "de", "pl", "cz", "sk"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -38,11 +38,20 @@ def inflate(path):
 HOME_TILES = set()  # road tiles CZ + SK need (kept even when the site would be too big)
 
 
+def road_order(paths):
+    """F-0523: a road on a border is in the tiles of both countries, each computed by its own rules. The later
+    file wins, so the order is fixed: abroad alphabetically, then the home countries (CZ, SK) – a Czech road
+    near the border keeps the Czech limit, not the one from Germany's or Austria's rules."""
+    def country(path):
+        return os.path.basename(os.path.dirname(os.path.dirname(path)))
+    return sorted(paths, key=lambda p: (country(p) in HOME, country(p), os.path.basename(p)))
+
+
 def merge_roads(parts, out):
     folder = os.path.join(out, "roads")
     os.makedirs(folder, exist_ok=True)
     count = 0
-    for path in glob.glob(os.path.join(parts, "*", "roads", "*.bin")):
+    for path in road_order(glob.glob(os.path.join(parts, "*", "roads", "*.bin"))):
         if os.path.basename(os.path.dirname(os.path.dirname(path))) in HOME:
             HOME_TILES.add(os.path.basename(path))
         target = os.path.join(folder, os.path.basename(path))
