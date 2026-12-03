@@ -30,6 +30,8 @@ jobs:
       countries: ${{ steps.list.outputs.countries }}
     steps:
       - uses: actions/checkout@v4
+      - name: Testy skriptů
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - id: list
         run: |
           echo "countries=$(python3 -c 'import json; print(json.dumps([{"id": c["id"], "geofabrik": c["geofabrik"]} for c in json.load(open("config/countries.json"))["countries"]]))')" >> "$GITHUB_OUTPUT"
