@@ -93,6 +93,17 @@ jobs:
           path: parts
       - name: Složky zemí
         run: cd parts && for d in part-*; do mv "$d" "${d#part-}"; done && ls
+      - name: Chybí některá země?
+        id: complete
+        # F-0507: když job země spadl a nemá artefakt, nahrává se na R2 bez mazání (země zůstane z minula).
+        run: |
+          missing=$(python3 -c 'import json,os; print(" ".join(c["id"] for c in json.load(open("config/countries.json"))["countries"] if not os.path.isdir("parts/" + c["id"])))')
+          if [ -n "$missing" ]; then
+            echo "::warning::Chybí země: $missing – na R2 se nic nesmaže."
+            echo "delete=" >> "$GITHUB_OUTPUT"
+          else
+            echo "delete=--delete" >> "$GITHUB_OUTPUT"
+          fi
       - name: Spojení a sestavení webu
         run: python3 scripts/merge.py parts work site pages
       - name: Nahrání všech dat do Cloudflare R2
@@ -104,7 +115,7 @@ jobs:
         run: |
           # F-0506: bez --size-only. Dlaždice se změněným limitem mívá stejnou velikost; čerstvě sestavené
           # soubory jsou novější než na R2, takže se nahraje vše změněné (nahrávání do R2 je zdarma).
-          aws s3 sync site/v1 "s3://$R2_BUCKET/v1" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --delete --only-show-errors
+          aws s3 sync site/v1 "s3://$R2_BUCKET/v1" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" ${{ steps.complete.outputs.delete }} --only-show-errors
       - name: Upozornění na problém (GitHub issue → e-mail)
         if: ${{ hashFiles('problems.md') != '' && !inputs.zkouska }}
         env:
