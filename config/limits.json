@@ -11,7 +11,7 @@
   "sk": {
    "urban": 50,
    "rural": 90,
-   "motorroad": 130,
+   "motorroad": 90,
    "motorway": 130,
    "law": "zákon 8/2009 Z. z. § 16"
   },

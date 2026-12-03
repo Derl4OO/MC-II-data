@@ -46,6 +46,25 @@ class SpeedLimitTest(unittest.TestCase):
 
 
 
+class SlovakiaMotorroadTest(unittest.TestCase):
+    """F-0698: SK 130 only on diaľnica / rýchlostná cesta (highway=motorway); other motorroads 90 (8/2009 § 16 ods. 3)."""
+    def setUp(self):
+        build.set_country("sk")
+
+    def tearDown(self):
+        build.set_country("cz")
+
+    def test_motorroad_without_sign_is_90(self):
+        self.assertEqual(build.implied_limit({"motorroad": "yes"}, "trunk", False), 90)
+        self.assertEqual(build.implied_limit({"motorroad": "yes"}, "primary", False), 90)
+        self.assertEqual(build.speed_limit({"maxspeed": "SK:motorroad"}, "trunk"), 90)
+
+    def test_motorway_and_posted_limit_unchanged(self):
+        self.assertEqual(build.implied_limit({}, "motorway", False), 130)
+        self.assertEqual(build.speed_limit({"maxspeed": "SK:motorway"}, "motorway"), 130)
+        self.assertEqual(build.speed_limit({"motorroad": "yes", "maxspeed": "100"}, "trunk"), 100)
+
+
 class HomeCountriesTest(unittest.TestCase):
     """F-0688: without CZ or SK the deploy stops."""
     def setUp(self):
