@@ -187,7 +187,8 @@ def extract_urban(work):
             subprocess.run(["osmium", "export", f"urban-{c}.pbf", "-f", "geojsonseq", "--geometry-types=polygon",
                             "-o", os.path.join(work, f"urban-{c}.geojsonseq"), "--overwrite"], check=True)
         except (OSError, subprocess.CalledProcessError) as error:
-            print("Zástavbu se nepodařilo vybrat:", error)
+            # F-0508: without built-up areas villages get the rural limit (90 instead of 50) – stop the country.
+            raise RuntimeError(f"Zástavbu se nepodařilo vybrat: {error}") from error
         if c not in BUILDING_COUNTRIES:
             continue
         try:
@@ -195,7 +196,7 @@ def extract_urban(work):
             subprocess.run(["osmium", "add-locations-to-ways", f"buildings-{c}.pbf", "-f", "opl,add_metadata=false",
                             "-o", os.path.join(work, f"buildings-{c}.opl"), "--overwrite"], check=True)
         except (OSError, subprocess.CalledProcessError) as error:
-            print("Budovy se nepodařilo vybrat:", error)
+            raise RuntimeError(f"Budovy se nepodařilo vybrat: {error}") from error
 
 def _fill_ring(cells, pts):
     """Marks the ~100 m cells inside one closed ring (scanline fill) and the ring's own corners."""

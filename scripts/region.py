@@ -25,8 +25,9 @@ import build  # noqa: E402
 import moto_tiles  # noqa: E402
 import osm_addresses  # noqa: E402
 
-CHECKED = ("pois", "sights", "fuel", "curvesKm", "roads", "addresses")
+CHECKED = ("pois", "sights", "fuel", "curvesKm", "roads", "addresses", "cams", "urbanCells")
 DROP = 0.6  # a count below 60 % of the previous build means broken input data
+NONE_RISE = 0.05  # F-0508: share of road pieces without any limit may grow by at most 5 percentage points
 
 
 def country(cc):
@@ -67,6 +68,7 @@ def run(cc, work, out):
             stats["regionCells"] = build.load_regions(os.path.join(work, "regions.geojson"))
         build.extract_urban(work)
         build.URBAN_CELLS.update(build.build_urban_cells(work))
+        stats["urbanCells"] = len(build.URBAN_CELLS)
         build.extract_city_limits(work)
         build.load_city_limits(work)
         stats["roads"], _ = build.build_roads([os.path.join(work, f"roads-{cc}.opl")], out)
@@ -104,7 +106,17 @@ def sane(stats, previous):
             continue
         if isinstance(old, (int, float)) and old >= 100 and (new or 0) < old * DROP:
             problems.append(f"{key}: {new} (minule {old})")
+    old_share, new_share = none_share(previous), none_share(stats)
+    if old_share is not None and new_share is not None and new_share > old_share + NONE_RISE:
+        problems.append(f"silnice bez limitu: {new_share:.1%} (minule {old_share:.1%})")
     return problems
+
+
+def none_share(stats):
+    """Share of road pieces without any speed limit, or None when the build has no limits."""
+    limits = (stats or {}).get("limits") or {}
+    total = sum(v for v in limits.values() if isinstance(v, (int, float)))
+    return limits.get("none", 0) / total if total else None
 
 
 def main(cc, work, out, previous_dir=None):
