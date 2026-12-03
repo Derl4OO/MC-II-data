@@ -102,11 +102,9 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
         run: |
-          aws s3 sync site/v1 "s3://$R2_BUCKET/v1" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --size-only --delete --only-show-errors
-          # small files that may change without changing size: always upload
-          E="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
-          for f in meta.json config.json; do aws s3 cp "site/v1/$f" "s3://$R2_BUCKET/v1/$f" --endpoint-url "$E" --only-show-errors; done
-          aws s3 sync site/v1/style "s3://$R2_BUCKET/v1/style" --endpoint-url "$E" --only-show-errors
+          # F-0506: bez --size-only. Dlaždice se změněným limitem mívá stejnou velikost; čerstvě sestavené
+          # soubory jsou novější než na R2, takže se nahraje vše změněné (nahrávání do R2 je zdarma).
+          aws s3 sync site/v1 "s3://$R2_BUCKET/v1" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --delete --only-show-errors
       - name: Upozornění na problém (GitHub issue → e-mail)
         if: ${{ hashFiles('problems.md') != '' && !inputs.zkouska }}
         env:
