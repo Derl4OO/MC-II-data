@@ -116,7 +116,9 @@ def keep_addresses(out, addresses, problems):
             shutil.copy(path, folder)
         problems.append(f"Adresy RÚIAN: 0 nových, zůstávají minulé ({len(kept)} souborů).")
     else:
-        problems.append("Adresy RÚIAN: 0 a minulé nejsou – hledání adres v Česku nebude fungovat.")
+        # Bez nových i minulých adres by z webu zmizelo hledání adres v Česku – nasazení se zastaví (F-0520).
+        problems.append("Adresy RÚIAN: 0 a minulé nejsou – nasazení zastaveno, web zůstává z minula.")
+        return None
     return 0
 
 
@@ -235,6 +237,9 @@ def main(parts, work, site, pages=None):
         print("::warning::Adresy RÚIAN selhaly:", error)
         problems.append(f"Adresy RÚIAN selhaly: {error}")
     addresses = keep_addresses(out, addresses, problems)
+    if addresses is None:
+        fatal.append("adresy RÚIAN (nové ani minulé)")
+        addresses = 0
 
     size = folder_size(site)
     meta = {"generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "countries": stats,

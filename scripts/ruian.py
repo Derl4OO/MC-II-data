@@ -15,6 +15,7 @@ import io
 import math
 import os
 import re
+import time
 import unicodedata
 import urllib.request
 import zipfile
@@ -129,6 +130,17 @@ def download(path):
         urls += _from_atom()
     except Exception as error:  # noqa: BLE001 - only a fallback
         errors.append(f"atom: {error}")
+    # F-0520: ČÚZK občas spojení přeruší (zkouška 3. 12.: Connection reset) – 3 kola s pauzou.
+    for attempt in range(3):
+        if attempt:
+            time.sleep(60 * attempt)
+        url = _try_urls(urls, path, errors)
+        if url:
+            return url
+    raise RuntimeError("RÚIAN se nepodařilo stáhnout: " + "; ".join(errors))
+
+
+def _try_urls(urls, path, errors):
     for url in urls:
         try:
             request = urllib.request.Request(url, headers={"User-Agent": "MotoCesta-data (github.com/Derl4OO/MC-II-data)"})
@@ -140,7 +152,7 @@ def download(path):
             errors.append(f"{url}: není ZIP")
         except Exception as error:  # noqa: BLE001
             errors.append(f"{url}: {error}")
-    raise RuntimeError("RÚIAN se nepodařilo stáhnout: " + "; ".join(errors))
+    return None
 
 
 # --- Catalogue -----------------------------------------------------------------------------------------
