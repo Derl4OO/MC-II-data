@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One country of the MotoCesta data build (run in parallel, one job per country, see Tools/data.yml).
+"""One country of the MotoCesta data build (run in parallel, one job per country, see .github/workflows/data.yml).
 
     python3 scripts/region.py <cc> <work> <out> [<previous>]
 

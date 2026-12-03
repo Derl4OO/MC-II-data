@@ -1,6 +1,6 @@
 # MC-II-data
 
-Data pro aplikaci **MotoCesta** (ČR + SK), sestavovaná automaticky jednou měsíčně z OpenStreetMap:
+Data pro aplikaci **MotoCesta** (Evropa, země v `config/countries.json`), sestavovaná automaticky každý týden z OpenStreetMap:
 
 - `v1/roads/<x>_<y>.bin` – silnice po dlaždicích 0,075° × 0,05° (rychlostní limity, jednosměrky, tvar silnice) pro volnou jízdu,
 - `v1/radars.json` – pevné radary,
@@ -10,7 +10,7 @@ Data pro aplikaci **MotoCesta** (ČR + SK), sestavovaná automaticky jednou měs
 
 Soubory jsou na GitHub Pages: https://derl4oo.github.io/MC-II-data/v1/ – aplikace je stahuje odtud a veřejný Overpass používá jen jako zálohu.
 
-Sestavení: `.github/workflows/data.yml` (osmium-tool + `scripts/build.py`, jen standardní Python).
+Sestavení: `.github/workflows/data.yml` – každý týden celá Evropa po zemích (`scripts/region.py`), spojení `scripts/merge.py`; úplná data do Cloudflare R2, zkrácená kopie na GitHub Pages. Ruční spuštění: Actions → Data MotoCesta → Run workflow (volba „jen zkouška“ nic nenasadí).
 
 ## Licence dat
 © přispěvatelé OpenStreetMap. Data jsou dostupná pod licencí [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/); odvozená databáze v tomto repozitáři je zveřejněná pod stejnou licencí. https://www.openstreetmap.org/copyright

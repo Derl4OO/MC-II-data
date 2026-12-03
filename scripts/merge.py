@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Joins the per-country builds (region.py) into the published site (Tools/data.yml, job "site").
+"""Joins the per-country builds (region.py) into the published site (.github/workflows/data.yml, job "site").
 
     python3 scripts/merge.py <parts> <work> <site> [<pages>]
 
