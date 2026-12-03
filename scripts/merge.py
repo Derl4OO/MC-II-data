@@ -109,6 +109,8 @@ def keep_addresses(out, addresses, problems):
         return addresses
     kept = glob.glob(os.path.join(previous, "*.bin"))
     if kept:
+        for path in glob.glob(os.path.join(folder, "*.bin")):  # half-written files of the failed RÚIAN run
+            os.remove(path)
         os.makedirs(folder, exist_ok=True)
         for path in kept:
             shutil.copy(path, folder)
