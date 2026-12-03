@@ -106,8 +106,21 @@ jobs:
           else
             echo "delete=--delete" >> "$GITHUB_OUTPUT"
           fi
+      - name: Minulé adresy RÚIAN
+        uses: actions/cache/restore@v4
+        with:
+          path: ruian-prev
+          key: ruian-${{ github.run_id }}
+          restore-keys: ruian-
       - name: Spojení a sestavení webu
         run: python3 scripts/merge.py parts work site pages
+      - name: Adresy RÚIAN pro příště
+        # F-0520: když RÚIAN příště selže, převezmou se tyto.
+        if: ${{ hashFiles('ruian-prev/FRESH') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ruian-prev
+          key: ruian-${{ github.run_id }}
       - name: Nahrání všech dat do Cloudflare R2
         if: ${{ env.R2_BUCKET != '' && !inputs.zkouska }}
         env:
@@ -119,13 +132,13 @@ jobs:
           # soubory jsou novější než na R2, takže se nahraje vše změněné (nahrávání do R2 je zdarma).
           aws s3 sync site/v1 "s3://$R2_BUCKET/v1" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" ${{ steps.complete.outputs.delete }} --only-show-errors
       - name: Upozornění na problém (GitHub issue → e-mail)
-        if: ${{ hashFiles('problems.md') != '' && !inputs.zkouska }}
+        if: ${{ !cancelled() && hashFiles('problems.md') != '' && !inputs.zkouska }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh issue create --repo "$GITHUB_REPOSITORY" --title "Data MotoCesta – kontrola našla problém" --body-file problems.md
       - name: Výsledek zkoušky ke kontrole (meta.json, problems.md, seznam souborů)
-        if: ${{ inputs.zkouska }}
+        if: ${{ !cancelled() && inputs.zkouska }}
         run: |
           mkdir -p zkouska
           cp site/v1/meta.json zkouska/ 2>/dev/null || true
@@ -133,7 +146,7 @@ jobs:
           (cd site && find v1 -type f | sort > ../zkouska/soubory-r2.txt) || true
           (cd pages && find v1 -type f | sort > ../zkouska/soubory-pages.txt) || true
           du -sm site pages > zkouska/velikost.txt || true
-      - if: ${{ inputs.zkouska }}
+      - if: ${{ !cancelled() && inputs.zkouska }}
         uses: actions/upload-artifact@v4
         with:
           name: zkouska

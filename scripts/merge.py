@@ -68,7 +68,7 @@ def read_json(path, default):
         return default
 
 
-def report_problems(stats, countries, size, pages_size=0):
+def report_problems(stats, countries, size, pages_size=0, extra=()):
     """problems.md in the current folder when something needs a look; the workflow then opens a GitHub issue
     (GitHub e-mails the repository owner). Julien 3. 11.: a drop in the data must reach us."""
     here = os.path.dirname(os.path.abspath(__file__))
@@ -83,11 +83,39 @@ def report_problems(stats, countries, size, pages_size=0):
         lines.append(f"- Data mají {round(size / 1e6)} MB, limit GitHub Pages je 1 GB – přejít na Cloudflare R2 (zahraniční data se na Pages zkrátila).")
     if pages_size > 990e6:
         lines.append(f"- I zkrácená data pro GitHub Pages mají {round(pages_size / 1e6)} MB – nasazení může selhat.")
+    lines += [f"- {line}" for line in extra]
     if lines:
         with open("problems.md", "w", encoding="utf-8") as f:
             f.write("Kontrola dat MotoCesty našla problém (" + time.strftime("%d. %m. %Y") + "):\n\n" + "\n".join(lines)
                     + "\n\nPodrobnosti jsou v logu workflow a ve v1/meta.json. Napiš to Claudovi, opraví to.\n")
         print("::warning::" + " | ".join(lines))
+
+
+PREVIOUS_ADDR = os.environ.get("RUIAN_PREVIOUS", "ruian-prev")  # last good RÚIAN addresses (workflow cache)
+
+
+def keep_addresses(out, addresses, problems):
+    """F-0520: fresh RÚIAN addresses are saved for the next build; when RÚIAN fails, the previous ones are
+    used, so the address search in Czechia does not disappear. Returns the number of addresses (0 = kept)."""
+    folder = os.path.join(out, "addr")
+    previous = os.path.join(PREVIOUS_ADDR, "addr")
+    if addresses > 0:
+        shutil.rmtree(previous, ignore_errors=True)
+        os.makedirs(previous, exist_ok=True)
+        for path in glob.glob(os.path.join(folder, "*.bin")):  # CZ only; abroad is in addr/<cc>/
+            shutil.copy(path, previous)
+        with open(os.path.join(PREVIOUS_ADDR, "FRESH"), "w") as f:
+            f.write("ok")
+        return addresses
+    kept = glob.glob(os.path.join(previous, "*.bin"))
+    if kept:
+        os.makedirs(folder, exist_ok=True)
+        for path in kept:
+            shutil.copy(path, folder)
+        problems.append(f"Adresy RÚIAN: 0 nových, zůstávají minulé ({len(kept)} souborů).")
+    else:
+        problems.append("Adresy RÚIAN: 0 a minulé nejsou – hledání adres v Česku nebude fungovat.")
+    return 0
 
 
 def trim_for_pages(site, pages, countries):
@@ -179,23 +207,32 @@ def main(parts, work, site, pages=None):
     tiles = moto_tiles.build_tiles(runs, places, out)
     print("Vrstva mapy: %d úseků zatáček, %d míst, %d dlaždic" % (len(runs), len(places), tiles))
 
-    # The rest as in build.py (not critical).
+    # F-0520: without config.json the apps do not know where to compute routes, without the style there is
+    # no map – both stop the deploy. Closures are not critical, but the failure is reported.
     here = os.path.dirname(os.path.abspath(__file__))
-    for label, action in (
-        ("config.json", lambda: shutil.copy(os.path.join(here, "..", "config", "app.json"), os.path.join(out, "config.json"))),
-        ("styl mapy", lambda: __import__("map_style").main(out)),
-        ("uzavírky", lambda: __import__("closures").main(out)),
+    problems, fatal = [], []
+    for label, action, critical in (
+        ("config.json", lambda: shutil.copy(os.path.join(here, "..", "config", "app.json"), os.path.join(out, "config.json")), True),
+        ("styl mapy", lambda: __import__("map_style").main(out), True),
+        ("uzavírky", lambda: __import__("closures").main(out), False),
     ):
         try:
             action()
         except Exception as error:  # noqa: BLE001
             print(f"::warning::{label} selhal:", error)
+            (fatal if critical else problems).append(f"{label} selhal: {error}")
+    if not os.path.exists(os.path.join(out, "config.json")) and not any(p.startswith("config.json") for p in fatal):
+        fatal.append("config.json chybí")
+    if not os.path.exists(os.path.join(out, "style", "day.json")) and not any(p.startswith("styl mapy") for p in fatal):
+        fatal.append("styl mapy chybí (v1/style/day.json)")
     addresses = 0
     try:
         import ruian
         addresses, _, _ = ruian.build_addresses(work, out)
     except Exception as error:  # noqa: BLE001
         print("::warning::Adresy RÚIAN selhaly:", error)
+        problems.append(f"Adresy RÚIAN selhaly: {error}")
+    addresses = keep_addresses(out, addresses, problems)
 
     size = folder_size(site)
     meta = {"generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "countries": stats,
@@ -214,7 +251,9 @@ def main(parts, work, site, pages=None):
                 f"<pre>{json.dumps(meta, indent=1, ensure_ascii=False)}</pre>")
     print(json.dumps(meta, indent=1, ensure_ascii=False))
     pages_size = trim_for_pages(site, pages, countries) if pages else size
-    report_problems(stats, countries, size if not os.environ.get("R2_BUCKET") else 0, pages_size)
+    report_problems(stats, countries, size if not os.environ.get("R2_BUCKET") else 0, pages_size, problems + fatal)
+    if fatal:
+        sys.exit("Chybí " + "; ".join(fatal) + " – nasazení zastaveno.")
     if meta["roads"] == 0 or meta["speedCameras"] == 0 or meta["fuelStations"] == 0:
         sys.exit("Data pro Česko a Slovensko chybí – nasazení zastaveno.")
 
