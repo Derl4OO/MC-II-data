@@ -61,7 +61,7 @@ def parse_line(line):
             y = float(val) if val else None
     return kind, oid, tags, nodes if kind == "w" else (x, y)
 
-ZONE_RE = re.compile(r":(?:zone:?)?(\d+)$")
+ZONE_RE = re.compile(r"^[a-z]{2}(?:-[a-z0-9]+)?:(?:zone:?)?(\d{1,3})$")  # country code first: not "survey:2020"
 
 def speed_limit(tags, kind):
     # Order: the posted limit, then its legal type ("CZ:urban"), then the traffic zone the road lies in
@@ -81,7 +81,7 @@ def speed_limit(tags, kind):
             return None  # no general limit (German Autobahn) – the app shows no sign
         # F-0510: zone limits "DE:30", "CZ:zone30", "DE:zone:30" (e.g. zone:maxspeed) – the number at the end.
         zone = ZONE_RE.search(first)
-        if zone and int(zone.group(1)) > 0:
+        if zone and 5 <= int(zone.group(1)) <= 130:
             return int(zone.group(1))
         rules = rules_for(raw)
         if raw.endswith(":urban"): return rules.get("urban")

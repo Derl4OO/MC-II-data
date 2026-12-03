@@ -26,6 +26,12 @@ class SpeedLimitTest(unittest.TestCase):
         self.assertEqual(self.limit(zone_maxspeed="DE:30"), 30)
         self.assertEqual(self.limit(zone_maxspeed="CZ:20"), 20)
 
+    def test_not_a_zone_limit(self):
+        self.assertIsNone(self.limit(source_maxspeed="survey:2020"))
+        self.assertIsNone(self.limit(source_maxspeed="mapillary:12345"))
+        self.assertIsNone(self.limit(zone_maxspeed="DE:0"))
+        self.assertEqual(self.limit(zone_maxspeed="BE-VLG:30"), 30)
+
     def test_legal_types_unchanged(self):
         rules = build.RULES
         self.assertEqual(self.limit(maxspeed="CZ:urban"), rules.get("urban"))
