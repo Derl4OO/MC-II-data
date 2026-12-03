@@ -28,8 +28,13 @@ Pořadí je důležité: **nejdřív nový klíč do aplikací, teprve potom zru
 1. **Dashboard Stadie → API Keys → vytvořit nový klíč.** Starý zatím nech platný.
 2. **`config/app.json` → `routing.key` = nový klíč.** Nic jiného neměň (adresa `url`, `provider` a `fallback` zůstávají).
    Zkontroluj, že je soubor platný JSON (např. otevři ho na GitHubu – při chybě ho nezobrazí jako strom).
-3. **Commit a push do `main` MC-II-data.** GitHub Pages ho zveřejní obvykle do 10 minut.
+3. **Commit a push do `main` MC-II-data, pak ručně spusť zveřejnění.** Push sám nic nezveřejní (F-0682):
+   `config.json` na GitHub Pages zveřejní jen workflow s daty. To běží samo jen podle plánu, jinak ho musíš spustit:
+   github.com → MC-II-data → **Actions** → vlevo **Data MotoCesta** (do sloučení N0 „Data MotoCesta (CZ + SK)“,
+   po něm „Data MotoCesta (Evropa)“) → **Run workflow** → větev `main` → **Run workflow** (volbu „Jen zkouška“ nezaškrtávej).
+   Počkej na zelené dokončení celého běhu. Stará dávka ČR + SK trvá asi 20 minut, evropská dávka po N0 i několik hodin.
 4. **Ověř zveřejnění:** otevři `config.json` na adrese GitHub Pages a zkontroluj, že je tam nový klíč.
+   Teprve od této chvíle se počítá čekání v kroku 5.
 5. **Počkej, než se nový klíč rozšíří:** aplikace čte `config.json` při každém spuštění.
    - Doporučeno **aspoň 3 dny** (většina jezdců aplikaci mezitím spustí znovu).
    - Verze s N6a (iOS 0.8.33+, Android 0.5.34+ – čísla upřesní vydání) si po odmítnutí klíče (HTTP 401) samy jednou znovu
@@ -40,7 +45,8 @@ Pořadí je důležité: **nejdřív nový klíč do aplikací, teprve potom zru
 
 ## Když je klíč zneužitý (spotřeba rychle roste)
 
-Krok 5 zkrať: nový klíč do `config.json` hned, starý zrušit **po 1 hodině**. Jezdci s aplikací N6a si po 401 klíč stáhnou
+Krok 5 zkrať: nový klíč do `config.json` hned (kroky 2–4 včetně ručního spuštění workflow), starý zrušit **1 hodinu
+po ověřeném zveřejnění v kroku 4**, ne po pushi – jinak by trasy přestaly fungovat všem jezdcům. Jezdci s aplikací N6a si po 401 klíč stáhnou
 sami. U starších verzí může trasa do příštího spuštění aplikace selhat – to je menší škoda než vyčerpané kredity.
 Pak napiš na support@stadiamaps.com (pomoc při zneužití sami nabízí).
 
