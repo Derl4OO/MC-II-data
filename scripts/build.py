@@ -65,11 +65,21 @@ ZONE_RE = re.compile(r"^[a-z]{2}(?:-[a-z0-9]+)?:(?:zone:?)?(\d{1,3})$")  # count
 
 def speed_limit(tags, kind):
     # Order: the posted limit, then its legal type ("CZ:urban"), then the traffic zone the road lies in
-    # ("zone:traffic=CZ:rural", "zone:maxspeed=CZ:50"). A direction-only limit counts when both sides agree
-    # or only one side is given (the app has no per-direction limits yet).
+    # ("zone:traffic=CZ:rural", "zone:maxspeed=CZ:50"). Direction-only limits (the app has no per-direction
+    # limits yet): a one-way road takes its own direction; otherwise the lower of the two (F-0615) – a wrong
+    # "too fast" in one direction is safer than a missing lower limit.
     fw, bw = tags.get("maxspeed:forward", ""), tags.get("maxspeed:backward", "")
-    if not tags.get("maxspeed") and (fw or bw) and (not fw or not bw or fw == bw):
-        tags = dict(tags, maxspeed=fw or bw)
+    if not tags.get("maxspeed") and (fw or bw):
+        way = oneway(tags, kind)
+        if way:
+            chosen = fw if way == 1 else bw
+        elif fw and bw and fw != bw:
+            a, b = speed_limit({"maxspeed": fw}, ""), speed_limit({"maxspeed": bw}, "")
+            chosen = fw if b is None or (a is not None and a <= b) else bw
+        else:
+            chosen = fw or bw
+        if chosen:
+            tags = dict(tags, maxspeed=chosen)
     for key in ("maxspeed", "maxspeed:type", "source:maxspeed", "zone:maxspeed", "zone:traffic"):
         raw = tags.get(key, "").lower()
         if not raw:

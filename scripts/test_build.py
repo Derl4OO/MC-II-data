@@ -77,5 +77,31 @@ class RoadOrderTest(unittest.TestCase):
         self.assertEqual([p.split("/")[1] for p in merge.road_order(paths)], ["at", "de", "pl", "cz", "sk"])
 
 
+class DirectionLimitTest(unittest.TestCase):
+    """F-0615: different limits per direction – the lower one; a one-way road only its own direction."""
+    def setUp(self):
+        build.set_country("cz")
+
+    def limit(self, kind="secondary", **tags):
+        return build.speed_limit({k.replace("_", ":"): v for k, v in tags.items()}, kind)
+
+    def test_lower_of_two(self):
+        self.assertEqual(self.limit(maxspeed_forward="70", maxspeed_backward="50"), 50)
+        self.assertEqual(self.limit(maxspeed_forward="50", maxspeed_backward="90"), 50)
+
+    def test_one_side_or_same(self):
+        self.assertEqual(self.limit(maxspeed_forward="70"), 70)
+        self.assertEqual(self.limit(maxspeed_forward="60", maxspeed_backward="60"), 60)
+
+    def test_oneway_own_direction(self):
+        self.assertEqual(self.limit(oneway="yes", maxspeed_forward="70", maxspeed_backward="50"), 70)
+        self.assertEqual(self.limit(oneway="-1", maxspeed_forward="70", maxspeed_backward="50"), 50)
+
+    def test_none_on_one_side(self):
+        self.assertEqual(self.limit(kind="trunk", maxspeed_forward="none", maxspeed_backward="120"), 120)
+
+    def test_posted_limit_wins(self):
+        self.assertEqual(self.limit(maxspeed="80", maxspeed_forward="50", maxspeed_backward="70"), 80)
+
 if __name__ == "__main__":
     unittest.main()
