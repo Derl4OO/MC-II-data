@@ -160,7 +160,7 @@ class CountryLimitTableTest(unittest.TestCase):
         "de": (50, 100, 100, 100, 100, 100, None, 100),  # StVO § 3 Abs. 3 (Autobahn: no general limit)
         "at": (50, 100, 100, 100, 100, 100, 130, 100),  # StVO 1960 § 20 Abs. 2
         "hu": (50, 90, 90, 90, 110, 110, 130, 90),     # KRESZ § 26
-        "si": (50, 90, 90, 90, 110, 110, 130, 90),     # ZPrCP čl. 46 odst. 3 (hitra cesta 110)
+        "si": (50, 90, 90, 90, 90, 90, 130, 90),       # ZPrCP čl. 46 odst. 3 (110 only hitra cesta = ref H, F-0761)
         "hr": (50, 90, 90, 90, 110, 110, 130, 90),     # ZSPC čl. 53 odst. 1, čl. 54 odst. 1
         "ch": (50, 80, 80, 80, 100, 100, 120, 80),     # VRV Art. 4a
         "li": (50, 80, 80, 80, 80, 80, 80, 80),        # VRV (LI) Art. 4a
@@ -243,6 +243,16 @@ class CountryLimitTableTest(unittest.TestCase):
         self.assertEqual(f({"lanes": "3"}, "primary", False), 90)
         build.set_country("cz")
         self.assertEqual(f({"lanes": "4"}, "primary", False), 90)
+
+    def test_slovenian_expressway_only_by_ref_f0761(self):
+        build.set_country("si")
+        f = build.implied_limit
+        self.assertEqual(f({"motorroad": "yes", "ref": "H4"}, "trunk", False), 110)
+        self.assertEqual(f({"motorroad": "yes", "ref": "111"}, "trunk", False), 90)
+        self.assertEqual(f({"motorroad": "yes", "ref": "E61;H5"}, "trunk", False), 110)
+        self.assertEqual(f({"motorroad": "yes"}, "trunk_link", False), 90)
+        build.set_country("hr")  # HR: brza cesta and roads for motor vehicles both 110 (ZSPC čl. 54)
+        self.assertEqual(f({"motorroad": "yes", "ref": "D1"}, "trunk", False), 110)
 
     def test_single_carriageway_motorroad_f0709(self):
         build.set_country("it")

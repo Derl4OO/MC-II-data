@@ -397,6 +397,10 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
     # even with 4 lanes (a lower limit is the safe side when a divided road is drawn as one way).
     if motorroad and rules.get("motorroad_needs_dual") and not dual:
         motorroad = False
+    # F-0761: SI 110 only on a hitra cesta (ref H…); another road reserved for motor vehicles 90 (ZPrCP čl. 46 odst. 3).
+    prefix = rules.get("motorroad_ref")
+    if motorroad and prefix and not any(r.strip().upper().startswith(prefix) for r in tags.get("ref", "").split(";")):
+        motorroad = False
     if motorroad:
         if dual and rules.get("motorroad_dual"):
             return rules["motorroad_dual"]
