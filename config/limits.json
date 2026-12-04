@@ -7,14 +7,14 @@
    "rural": 90,
    "motorroad": 110,
    "motorway": 130,
-   "law": "zákon 361/2000 Sb. § 18"
+   "law": "zákon 361/2000 Sb. § 18 odst. 3, 4 (v obci na dálnici a silnici pro motorová vozidla 80)"
   },
   "sk": {
    "urban": 50,
    "rural": 90,
    "motorroad": 90,
    "motorway": 130,
-   "law": "zákon 8/2009 Z. z. § 16"
+   "law": "zákon 8/2009 Z. z. § 16 ods. 2, 4 (130 len na diaľnici, v obci 50)"
   },
   "pl": {
    "urban": 50,
@@ -24,7 +24,7 @@
    "motorroad": 100,
    "motorroad_dual": 120,
    "motorway": 140,
-   "law": "Prawo o ruchu drogowym, art. 20"
+   "law": "Prawo o ruchu drogowym, art. 20 ust. 1, ust. 3 pkt 1 (100 na dvoupásové silnici jen se 2+ pruhy v každém směru)"
   },
   "de": {
    "urban": 50,
@@ -60,7 +60,7 @@
    "rural": 90,
    "motorroad": 110,
    "motorway": 130,
-   "law": "Zakon o sigurnosti prometa na cestama, čl. 53"
+   "law": "Zakon o sigurnosti prometa na cestama, čl. 53 (naselje), čl. 54 st. 1 (izvan naselja)"
   },
   "ch": {
    "urban": 50,
@@ -83,7 +83,7 @@
    "motorroad": 110,
    "motorroad_needs_dual": true,
    "motorway": 130,
-   "law": "Codice della strada, art. 142 (déšť: dálnice 110, hlavní silnice 90)",
+   "law": "Codice della strada, art. 142 c. 1 (déšť: dálnice 110, hlavní silnice 90); 110 jen strada extraurbana principale s oddělenými pásy (art. 2 c. 3 B)",
    "wet": {
     "130": 110,
     "110": 90

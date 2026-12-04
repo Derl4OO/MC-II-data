@@ -1,43 +1,44 @@
-# MotoCesta – rychlostní limity pro celou Evropu (návrh)
+# MotoCesta – rychlostní limity v datech
 
-Stav 25. 10. 2026. Cíl: na každé silnici správný limit, levně, vlastním řešením (žádný cizí kód – jen otevřená data OpenStreetMap a pravidla ze zákonů jednotlivých států).
+Stav 4. 12. 2026 (balík D1). Na každé silnici má aplikace ukázat limit, který tam platí: zapsaný v OpenStreetMap (OSM), jinak zákonný limit dané země. Žádný cizí kód, jen otevřená data OSM (ODbL, „© přispěvatelé OpenStreetMap“) a pravidla ze zákonů.
 
-## 1. Princip
-- Zdroj dat: **OpenStreetMap (OSM)**, licence ODbL – smíme je používat i komerčně s uvedením zdroje („© přispěvatelé OpenStreetMap“, už máme) a odvozená databáze limitů zůstává pod ODbL (naše dlaždice jsou stejně veřejné).
-- Pravidla „co platí, když u silnice nic není“ bereme **přímo ze zákonů** (CZ zákon 361/2000 Sb. § 18, SK 8/2009 Z. z. § 16, …) – žádné kopírování z jiných aplikací.
-- Všechno se počítá **jednou měsíčně (nebo týdně) na serveru** v našem repozitáři MC-II-data (GitHub Actions – u veřejného repozitáře zdarma). Telefon jen stahuje hotové dlaždice po okolí trasy a drží je 35 dní. Žádné placené dotazy za jízdy.
+## 1. Kde co je
+- **`config/countries.json`** – země dat. `limits: true` = země má ověřená zákonná pravidla a dostane dlaždice s limity. Dnes **18 zemí**: CZ, SK, PL, DE, AT, HU, SI, HR, CH, LI, IT, FR, ES, PT, AD, BE, NL, LU.
+- **`config/limits.json`** – zákonné limity každé země (km/h) s citací zákona v poli `law` a popisem klíčů v `_info`. Čte ho jen sestavení dat, aplikace dostávají hotové dlaždice (pole `limit`, `signed`, `wet`, `times`).
+- **`scripts/build.py`** – určení limitu úseku (`speed_limit`, `implied_limit`), **`scripts/region.py`** – sestavení jedné země, **`scripts/merge.py`** – spojení zemí a kontroly před nasazením.
+- **`scripts/test_build.py`**, třída `CountryLimitTableTest` – tabulka **země × druh silnice → limit** pro všechny země s limity. Země s `limits: true` bez řádku v tabulce test nepustí.
 
-## 2. Pořadí, jak se limit určí (pro každý úsek silnice)
-1. **Zapsaný limit** (`maxspeed`, i jen pro jeden směr).
-2. **Druh limitu / zóna** (`maxspeed:type`, `source:maxspeed`, `zone:traffic`, `zone:maxspeed`, např. `CZ:urban`, `DE:rural`) → limit podle zákona dané země.
-3. **Značky začátku a konce obce** (`traffic_sign=city_limit`, české IS 12a/b, slovenské IS 36/37, jinde jejich ekvivalenty): úsek se rozdělí přesně u značky.
-4. **Zástavba** (plochy `landuse=residential/retail/commercial`) – jen když nic z předchozího není; změna se přitáhne k nejbližší značce obce do 400 m.
-5. **Druh silnice** (dálnice, silnice pro motorová vozidla, obytná zóna) → zákonný limit země.
-6. **Dočasné limity** (stavby, objížďky) – hlášení jezdců „Dočasný limit“ (už máme).
+## 2. Pořadí, jak se limit určí (každý úsek silnice)
+1. **Zapsaný limit** `maxspeed` (u limitu jen pro jeden směr: jednosměrka svůj směr, jinak nižší z obou). `none` = bez limitu (německá dálnice), `signals` / `variable` = jen proměnné značky → bez limitu.
+2. **Druh limitu nebo zóna** (`maxspeed:type`, `source:maxspeed`, `zone:maxspeed`, `zone:traffic`, např. `CZ:urban`, `DE:zone30`, `BE-BRU:urban`) → číslo ze zóny nebo pravidlo země / regionu. Zapsaná obec na dálnici nebo silnici pro motorová vozidla: `urban_motorway` (CZ 80).
+3. Bez zápisu **zákonný limit podle druhu silnice a obce**:
+   - obec = plochy zástavby OSM (`landuse=residential/retail/commercial`, v CZ a SK i hustota budov), přechod se přitáhne ke značce obce do 400 m. Dálnice se podle zástavby za obec nepovažují.
+   - dálnice `motorway`; silnice pro motorová vozidla `motorroad=yes` (ve FR, IT, ES a BE jen s oddělenými pásy, `motorroad_needs_dual`); oddělené pásy = jednosměrná část `trunk`/`primary`, ne nájezd (`rural_dual`, v PL jen se 2+ pruhy); AD hlavní silnice `rural_main`; obytná zóna 20.
+4. **Mokro a čas** – `maxspeed:conditional` a zákonné limity za deště (`wet`: FR, IT, LU), aplikace je použije, když prší.
+5. **Regiony** – `regions` (Belgie: Flandry, Valonsko, Brusel) podle hranic OSM `ISO3166-2`.
 
-Hotovo v MC-II-data (25. 10. 2026): body 1, 2 (včetně `zone:traffic`, `zone:maxspeed` a limitu jen pro jeden směr), 3 (značky obcí), 4 a 5 pro CZ + SK.
+## 3. Ověřené zákony (4. 12. 2026, oficiální zdroje)
+| Země | obec | mimo obec | rychl. silnice | dálnice | zákon |
+|---|---|---|---|---|---|
+| CZ | 50 (dálnice v obci 80) | 90 | 110 | 130 | 361/2000 Sb. § 18 odst. 3, 4 |
+| SK | 50 | 90 | 90 | 130 | 8/2009 Z. z. § 16 ods. 2, 4 |
+| PL | 50 | 90 (2 pásy, 2+ pruhy 100) | 100 / 2 pásy 120 | 140 | PoRD art. 20 ust. 1, 3 |
+| FR | 50 | 80 (2 pásy 110) | 110 jen 2 pásy | 130 | Code de la route R413-2 |
+| IT | 50 | 90 (2 pásy 110) | 110 jen 2 pásy | 130 | CdS art. 2 c. 3, art. 142 |
+| ES | 30 (víc pruhů 50) | 90 | 120 jen 2 pásy | 120 | RGC art. 48, 50 |
+| BE | 50 (Brusel 30) | Flandry 70, Valonsko 90 | 120 jen 2 pásy | 120 | Code de la route art. 11 (regionální znění) |
+| SI | 50 | 90 | 110 (hitra cesta) | 130 | ZPrCP čl. 46 |
+| HR | 50 | 90 | 110 (brza cesta) | 130 | ZSPC čl. 53, 54 |
+| AD | 50 | 60, hlavní silnice CG 90 | – | – | Llei 12/2021 art. 8 |
 
-## 3. Tabulka pravidel podle zemí (rozšiřitelná)
-Jeden soubor pravidel (např. `rules/<země>.json`): výchozí limit v obci, mimo obec, silnice pro motorová vozidla, dálnice, obytná zóna; zvlášť pro motocykly, kde se liší; vzory značek obce. **Každé číslo se před nasazením ověří v textu zákona dané země** (odkaz na zákon je přímo v souboru).
+Ostatní (DE, AT, HU, CH, LI, PT, NL, LU) podle `limits.json`, kontrola Odborné skupiny `speed-data` 3. 12. 2026. Začínající řidiči ve FR a IT mají nižší limity, data je zatím nerozlišují (`_info`).
 
-Orientačně (k ověření): CZ 50/90/110/130, SK 50/90/130, AT 50/100/130, DE 50/100/bez limitu (doporučeno 130), PL 50/90/100–120/140, HU 50/90/110/130.
+## 4. Přidání země (např. Balkán)
+1. Najít platné znění zákona v oficiálním zdroji státu, zapsat limity a citaci do `config/limits.json`.
+2. Ověřit v OSM, jak země značí dálnice a rychlostní silnice (`motorway`, `trunk` + `motorroad`) – podle toho případně `motorroad_needs_dual`.
+3. Přidat řádek do `CountryLimitTableTest.TABLE` a teprve pak `limits: true` v `countries.json`.
+4. Pravidlo radarů v aplikacích (`RiderCountry`) musí být hotové dřív, než země přibude.
 
-## 4. Kontrola kvality (aby limity byly správné)
-- **Úroveň jistoty u každého úseku:** zapsaný / podle zóny / podle značky obce = vysoká, jen podle zástavby = střední. Aplikace může střední jistotu odlišit (např. tenčí okraj značky) – rozhodne se po testech.
-- **Automatické kontroly při každém sestavení:** podíl silnic bez limitu, úseky, kde zástavba a značky nesouhlasí, náhlé změny proti minulému měsíci → přehled v `meta.json` a zastavení nasazení při velké odchylce.
-- **Testovací trasy** (Jívová → Šternberk, Olomouc → Pustevny…) s ručně ověřenými limity – kontrola po každém sestavení.
-- **Tlačítko „Špatný limit“** za jízdy (do hlášení): uloží místo a co aplikace ukázala (Firestore, zdarma). Jednou měsíčně se chyby opraví **přímo v OSM** – zlepší se to pro všechny a příští sestavení už je má správně.
-- V navigaci se navíc porovná s limitem z Mapboxu (`maxspeed` v trase – je v ceně navigace); když se liší, platí zapsaný OSM limit a rozdíl se zaznamená ke kontrole.
-
-## 5. Rozšíření na Evropu
-- **Data po zemích** z Geofabriku; sestavení jako matice (každá země zvlášť, souběžně), přestavuje se jen země, kde se data změnila.
-- **Úložiště:** GitHub Pages má limit asi 1 GB – pro Evropu přejít na **Cloudflare R2** (10 GB zdarma, bez poplatků za stahování; Cloudflare už máme kvůli počasí). Nad 10 GB asi 0,015 $/GB měsíčně.
-- **V telefonu:** dlaždice jen kolem plánované trasy a polohy, 35 dní v mezipaměti – jedna jízda typicky stovky kB dat.
-- **Postup:** 1) CZ + SK (teď); 2) sousedé PL, AT, DE, HU (do léta 2027); 3) další země podle toho, kde uživatelé jezdí (z anonymní statistiky).
-
-## 6. Co zbývá udělat
-- [ ] Pushnout MC-II-data a spustit workflow „Data MotoCesta“, v `meta.json` zkontrolovat `urbanCells` a `citySigns`.
-- [ ] Testovací trasy s ověřenými limity + automatická kontrola.
-- [ ] Tlačítko „Špatný limit“ v hlášeních (iOS + Android) a měsíční oprava v OSM.
-- [ ] Soubor pravidel po zemích (ověřit zákony) a sestavení po zemích.
-- [ ] Přechod úložiště na Cloudflare R2, až data přesáhnou ~800 MB.
+## 5. Kontrola kvality
+- `meta.json` každé země: podíl úseků se zapsaným limitem, se zákonným a bez limitu (`limits`, `noneShare`). Nasazení se zastaví, když podíl úseků bez limitu vyskočí o víc než 5 bodů nebo počty prudce klesnou (`region.py` `sane`).
+- Hlášení „Dočasný limit“ od jezdců v aplikacích.
