@@ -382,6 +382,11 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
     # F-0755: nor a roundabout (one-way too, but a junction, not a divided road).
     roundabout = tags.get("junction") in ("roundabout", "circular")
     dual = oneway(tags, kind) != 0 and base in ("trunk", "primary") and not kind.endswith("_link") and not roundabout
+    # F-0762: a divided motorroad drawn as another class (secondary, tertiary) – only with 2+ lanes tagged
+    # (town streets and 1-lane pieces with motorroad=yes keep the lower limit).
+    if not dual and tags.get("motorroad") == "yes" and oneway(tags, kind) != 0 and not kind.endswith("_link") \
+            and not roundabout and lanes >= 2:
+        dual = True
     if urban or base == "residential":
         # F-0760: a motorroad in a built-up area – CZ 80 (361/2000 Sb. § 18 odst. 4), elsewhere the urban limit.
         # Motorways are never guessed to be in a town (they return above).

@@ -254,6 +254,19 @@ class CountryLimitTableTest(unittest.TestCase):
         build.set_country("hr")  # HR: brza cesta and roads for motor vehicles both 110 (ZSPC čl. 54)
         self.assertEqual(f({"motorroad": "yes", "ref": "D1"}, "trunk", False), 110)
 
+    def test_divided_motorroad_of_another_class_f0762(self):
+        f = build.implied_limit
+        build.set_country("fr")
+        self.assertEqual(f({"motorroad": "yes", "oneway": "yes", "lanes": "2"}, "secondary", False), 110)
+        self.assertEqual(f({"motorroad": "yes", "oneway": "yes", "lanes": "1"}, "secondary", False), 80)
+        self.assertEqual(f({"motorroad": "yes", "oneway": "yes"}, "tertiary", False), 80)
+        self.assertEqual(f({"motorroad": "yes", "oneway": "yes", "lanes": "2"}, "secondary_link", False), 80)
+        self.assertEqual(f({"motorroad": "yes", "oneway": "yes", "lanes": "2"}, "secondary", True), 50)
+        build.set_country("it")
+        self.assertEqual(f({"motorroad": "yes", "oneway": "yes", "lanes": "2"}, "secondary", False), 110)
+        build.set_country("pl")
+        self.assertEqual(f({"motorroad": "yes", "oneway": "yes", "lanes": "2"}, "secondary", False), 120)
+
     def test_single_carriageway_motorroad_f0709(self):
         build.set_country("it")
         self.assertEqual(build.implied_limit({"motorroad": "yes", "lanes": "4"}, "trunk", False), 90)  # two-way, not divided
