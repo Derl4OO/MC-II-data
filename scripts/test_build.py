@@ -223,6 +223,15 @@ class CountryLimitTableTest(unittest.TestCase):
         build.set_country("cz")  # CZ: 110 also without divided carriageways (361/2000 Sb. § 18 odst. 3)
         self.assertEqual(build.implied_limit({"motorroad": "yes"}, "trunk", False), 110)
 
+    def test_motorway_in_town_only_when_tagged_f0707(self):
+        build.set_country("cz")
+        self.assertEqual(build.speed_limit({"zone:traffic": "CZ:urban"}, "motorway"), 80)
+        self.assertEqual(build.speed_limit({"maxspeed:type": "CZ:urban", "motorroad": "yes"}, "trunk"), 80)
+        self.assertEqual(build.speed_limit({"zone:traffic": "CZ:urban"}, "primary"), 50)
+        self.assertEqual(build.implied_limit({}, "motorway", True), 130)  # built-up area nearby is not a town sign
+        build.set_country("sk")  # SK: in a town 50 on every road (8/2009 Z. z. § 16 ods. 4)
+        self.assertEqual(build.speed_limit({"zone:traffic": "SK:urban"}, "motorway"), 50)
+
     def test_belgian_regions(self):
         build.set_country("be")
         for code, (rural, motorroad) in self.BE_REGIONS.items():

@@ -94,7 +94,11 @@ def speed_limit(tags, kind):
         if zone and 5 <= int(zone.group(1)) <= 130:
             return int(zone.group(1))
         rules = rules_for(raw)
-        if raw.endswith(":urban"): return rules.get("urban")
+        if raw.endswith(":urban"):
+            # F-0707: a motorway or motorroad inside a town (only when tagged so, never guessed from built-up areas):
+            # CZ 80 (361/2000 Sb. § 18 odst. 4). Elsewhere the urban limit.
+            fast = kind.replace("_link", "") == "motorway" or tags.get("motorroad") == "yes"
+            return rules.get("urban_motorway", rules.get("urban")) if fast else rules.get("urban")
         if raw.endswith(":rural"): return rules.get("rural")
         if raw.endswith(":motorway"): return rules.get("motorway")
         if raw.endswith(":trunk") or raw.endswith(":motorroad"): return rules.get("motorroad")
