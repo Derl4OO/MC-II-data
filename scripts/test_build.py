@@ -151,27 +151,27 @@ class CountryLimitTableTest(unittest.TestCase):
     Adding a country (Balkans, B2) = adding a row here, with the law and paragraph checked in its official text.
     Columns: urban, rural, rural_dual (one carriageway of a divided primary/trunk), link (slip road of a divided
     trunk), motorroad_single / motorroad_dual (motorroad=yes, two-way / one carriageway of a divided road),
-    motorway. None = no general limit (the app shows no sign)."""
-    COLUMNS = ("urban", "rural", "rural_dual", "link", "motorroad_single", "motorroad_dual", "motorway")
+    motorway, roundabout (junction=roundabout on a primary with 2 lanes, F-0755: not a divided road). None = no general limit (the app shows no sign)."""
+    COLUMNS = ("urban", "rural", "rural_dual", "link", "motorroad_single", "motorroad_dual", "motorway", "roundabout")
     TABLE = {
-        "cz": (50, 90, 90, 90, 110, 110, 130),     # 361/2000 Sb. § 18 odst. 3, 4
-        "sk": (50, 90, 90, 90, 90, 90, 130),       # 8/2009 Z. z. § 16 ods. 2, 4 (130 only on diaľnica)
-        "pl": (50, 90, 100, 90, 100, 120, 140),    # Prawo o ruchu drogowym art. 20 ust. 1, ust. 3 pkt 1
-        "de": (50, 100, 100, 100, 100, 100, None),  # StVO § 3 Abs. 3 (Autobahn: no general limit)
-        "at": (50, 100, 100, 100, 100, 100, 130),  # StVO 1960 § 20 Abs. 2
-        "hu": (50, 90, 90, 90, 110, 110, 130),     # KRESZ § 26
-        "si": (50, 90, 90, 90, 110, 110, 130),     # ZPrCP čl. 46 odst. 3 (hitra cesta 110)
-        "hr": (50, 90, 90, 90, 110, 110, 130),     # ZSPC čl. 53 odst. 1, čl. 54 odst. 1
-        "ch": (50, 80, 80, 80, 100, 100, 120),     # VRV Art. 4a
-        "li": (50, 80, 80, 80, 80, 80, 80),        # VRV (LI) Art. 4a
-        "it": (50, 90, 110, 90, 90, 110, 130),    # CdS art. 142 c. 1, art. 2 c. 3 B
-        "fr": (50, 80, 110, 80, 80, 110, 130),    # Code de la route R413-2
-        "es": (30, 90, 90, 90, 90, 120, 120),     # RGC art. 48.1 a), art. 50.1
-        "pt": (50, 90, 90, 90, 100, 100, 120),     # Código da Estrada art. 27
-        "be": (50, None, None, None, None, 120, 120),  # Code de la route art. 11 (outside towns: by region)
-        "nl": (50, 80, 80, 80, 100, 100, 100),     # RVV 1990 art. 20, 21
-        "lu": (50, 90, 90, 90, 90, 90, 130),       # Code de la route art. 139
-        "ad": (50, 60, 90, 90, 90, 90, None),      # Llei 12/2021 art. 8 (CG = trunk/primary 90, CS 60; no motorways)
+        "cz": (50, 90, 90, 90, 110, 110, 130, 90),     # 361/2000 Sb. § 18 odst. 3, 4
+        "sk": (50, 90, 90, 90, 90, 90, 130, 90),       # 8/2009 Z. z. § 16 ods. 2, 4 (130 only on diaľnica)
+        "pl": (50, 90, 100, 90, 100, 120, 140, 90),    # Prawo o ruchu drogowym art. 20 ust. 1, ust. 3 pkt 1
+        "de": (50, 100, 100, 100, 100, 100, None, 100),  # StVO § 3 Abs. 3 (Autobahn: no general limit)
+        "at": (50, 100, 100, 100, 100, 100, 130, 100),  # StVO 1960 § 20 Abs. 2
+        "hu": (50, 90, 90, 90, 110, 110, 130, 90),     # KRESZ § 26
+        "si": (50, 90, 90, 90, 110, 110, 130, 90),     # ZPrCP čl. 46 odst. 3 (hitra cesta 110)
+        "hr": (50, 90, 90, 90, 110, 110, 130, 90),     # ZSPC čl. 53 odst. 1, čl. 54 odst. 1
+        "ch": (50, 80, 80, 80, 100, 100, 120, 80),     # VRV Art. 4a
+        "li": (50, 80, 80, 80, 80, 80, 80, 80),        # VRV (LI) Art. 4a
+        "it": (50, 90, 110, 90, 90, 110, 130, 90),    # CdS art. 142 c. 1, art. 2 c. 3 B
+        "fr": (50, 80, 110, 80, 80, 110, 130, 80),    # Code de la route R413-2
+        "es": (30, 90, 90, 90, 90, 120, 120, 90),     # RGC art. 48.1 a), art. 50.1
+        "pt": (50, 90, 90, 90, 100, 100, 120, 90),     # Código da Estrada art. 27
+        "be": (50, None, None, None, None, 120, 120, None),  # Code de la route art. 11 (outside towns: by region)
+        "nl": (50, 80, 80, 80, 100, 100, 100, 80),     # RVV 1990 art. 20, 21
+        "lu": (50, 90, 90, 90, 90, 90, 130, 90),       # Code de la route art. 139
+        "ad": (50, 60, 90, 90, 90, 90, None, 90),      # Llei 12/2021 art. 8 (CG = trunk/primary 90, CS 60; no motorways)
     }
     # Belgium outside towns by region (Justel art. 11 per region): rural, motorroad_single.
     BE_REGIONS = {"BE-VLG": (70, 70), "BE-WAL": (90, 90)}
@@ -191,6 +191,7 @@ class CountryLimitTableTest(unittest.TestCase):
             f({"motorroad": "yes"}, "trunk", urban, lat, lon),
             f({"motorroad": "yes", "oneway": "yes", "lanes": "2"}, "trunk", urban, lat, lon),
             f({}, "motorway", urban, lat, lon),
+            f({"junction": "roundabout", "lanes": "2"}, "primary", urban, lat, lon),
         )
 
     def test_every_country_with_limits_has_a_row(self):
@@ -216,6 +217,13 @@ class CountryLimitTableTest(unittest.TestCase):
         self.assertEqual(build.implied_limit({"oneway": "yes"}, "primary", False), 90)
         self.assertEqual(build.implied_limit({"oneway": "yes", "lanes": "1"}, "trunk", False), 90)
         self.assertEqual(build.implied_limit({"oneway": "yes", "lanes": "2"}, "trunk", False), 100)
+
+    def test_roundabout_is_not_a_divided_road_f0755(self):
+        build.set_country("pl")
+        self.assertEqual(build.implied_limit({"junction": "roundabout", "motorroad": "yes", "lanes": "2"}, "trunk", False), 100)
+        build.set_country("fr")
+        self.assertEqual(build.implied_limit({"junction": "circular", "oneway": "yes"}, "trunk", False), 80)
+        self.assertEqual(build.implied_limit({"junction": "roundabout", "motorroad": "yes"}, "trunk", False), 80)
 
     def test_single_carriageway_motorroad_f0709(self):
         build.set_country("it")

@@ -1,6 +1,6 @@
 # MotoCesta – rychlostní limity v datech
 
-Stav 4. 12. 2026 (balík D1). Na každé silnici má aplikace ukázat limit, který tam platí: zapsaný v OpenStreetMap (OSM), jinak zákonný limit dané země. Žádný cizí kód, jen otevřená data OSM (ODbL, „© přispěvatelé OpenStreetMap“) a pravidla ze zákonů.
+Stav 4. 12. 2026 (balíky D1, D2). Na každé silnici má aplikace ukázat limit, který tam platí: zapsaný v OpenStreetMap (OSM), jinak zákonný limit dané země. Žádný cizí kód, jen otevřená data OSM (ODbL, „© přispěvatelé OpenStreetMap“) a pravidla ze zákonů.
 
 ## 1. Kde co je
 - **`config/countries.json`** – země dat. `limits: true` = země má ověřená zákonná pravidla a dostane dlaždice s limity. Dnes **18 zemí**: CZ, SK, PL, DE, AT, HU, SI, HR, CH, LI, IT, FR, ES, PT, AD, BE, NL, LU.
@@ -13,7 +13,7 @@ Stav 4. 12. 2026 (balík D1). Na každé silnici má aplikace ukázat limit, kte
 2. **Druh limitu nebo zóna** (`maxspeed:type`, `source:maxspeed`, `zone:maxspeed`, `zone:traffic`, např. `CZ:urban`, `DE:zone30`, `BE-BRU:urban`) → číslo ze zóny nebo pravidlo země / regionu. Zapsaná obec na dálnici nebo silnici pro motorová vozidla: `urban_motorway` (CZ 80).
 3. Bez zápisu **zákonný limit podle druhu silnice a obce**:
    - obec = plochy zástavby OSM (`landuse=residential/retail/commercial`, v CZ a SK i hustota budov), přechod se přitáhne ke značce obce do 400 m. Dálnice se podle zástavby za obec nepovažují.
-   - dálnice `motorway`; silnice pro motorová vozidla `motorroad=yes` (ve FR, IT, ES a BE jen s oddělenými pásy, `motorroad_needs_dual`); oddělené pásy = jednosměrná část `trunk`/`primary`, ne nájezd (`rural_dual`, v PL jen se 2+ pruhy); AD hlavní silnice `rural_main`; obytná zóna 20.
+   - dálnice `motorway`; silnice pro motorová vozidla `motorroad=yes` (ve FR, IT, ES a BE jen s oddělenými pásy, `motorroad_needs_dual`); oddělené pásy = jednosměrná část `trunk`/`primary`, ne nájezd ani kruhový objezd (`rural_dual`, v PL jen se 2+ pruhy); AD hlavní silnice `rural_main`; obytná zóna 20.
 4. **Mokro a čas** – `maxspeed:conditional` a zákonné limity za deště (`wet`: FR, IT, LU), aplikace je použije, když prší.
 5. **Regiony** – `regions` (Belgie: Flandry, Valonsko, Brusel) podle hranic OSM `ISO3166-2`.
 

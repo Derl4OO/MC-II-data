@@ -374,7 +374,9 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
     except ValueError:
         lanes = 0
     # F-0708: one carriageway of a divided road – not a slip road (*_link is one-way, but not a divided road).
-    dual = oneway(tags, kind) != 0 and base in ("trunk", "primary") and not kind.endswith("_link")
+    # F-0755: nor a roundabout (one-way too, but a junction, not a divided road).
+    roundabout = tags.get("junction") in ("roundabout", "circular")
+    dual = oneway(tags, kind) != 0 and base in ("trunk", "primary") and not kind.endswith("_link") and not roundabout
     if urban or base == "residential":
         wide = lanes >= 4 or (oneway(tags, kind) != 0 and lanes >= 2)
         if wide and rules.get("urban_multilane"):
