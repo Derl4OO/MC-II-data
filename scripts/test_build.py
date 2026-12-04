@@ -228,9 +228,13 @@ class CountryLimitTableTest(unittest.TestCase):
     def test_french_two_lanes_in_one_direction_f0759(self):
         build.set_country("fr")
         f = build.implied_limit
-        self.assertEqual(f({"lanes": "3"}, "primary", False), 90)
+        self.assertEqual(f({"lanes": "3", "lanes:forward": "2", "lanes:backward": "1"}, "primary", False), 90)
         self.assertEqual(f({"lanes": "4", "lanes:forward": "2", "lanes:backward": "2"}, "secondary", False), 90)
-        self.assertEqual(f({"lanes": "3", "lanes:both_ways": "1"}, "primary", False), 80)  # centre turn lane
+        self.assertEqual(f({"lanes": "4"}, "secondary", False), 90)
+        self.assertEqual(f({"lanes": "3"}, "primary", False), 80)  # directions unknown (may be a turn lane)
+        self.assertEqual(f({"lanes": "3", "lanes:forward": "1", "lanes:backward": "1"}, "primary", False), 80)
+        self.assertEqual(f({"lanes": "4", "lanes:both_ways": "1"}, "primary", False), 80)  # centre turn lane
+        self.assertEqual(f({"oneway": "yes", "lanes": "2;3"}, "secondary", False), 90)
         self.assertEqual(f({"oneway": "yes", "lanes": "2"}, "secondary", False), 90)
         self.assertEqual(f({"lanes": "2"}, "primary", False), 80)
         self.assertEqual(f({"motorroad": "yes", "lanes": "4"}, "trunk", False), 90)   # two-way, not divided
@@ -259,6 +263,7 @@ class CountryLimitTableTest(unittest.TestCase):
         build.set_country("fr")
         self.assertEqual(f({"motorroad": "yes", "oneway": "yes", "lanes": "2"}, "secondary", False), 110)
         self.assertEqual(f({"motorroad": "yes", "oneway": "yes", "lanes": "1"}, "secondary", False), 80)
+        self.assertEqual(f({"motorroad": "yes", "oneway": "yes", "lanes": "2;1"}, "secondary", False), 110)
         self.assertEqual(f({"motorroad": "yes", "oneway": "yes"}, "tertiary", False), 80)
         self.assertEqual(f({"motorroad": "yes", "oneway": "yes", "lanes": "2"}, "secondary_link", False), 80)
         self.assertEqual(f({"motorroad": "yes", "oneway": "yes", "lanes": "2"}, "secondary", True), 50)

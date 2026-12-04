@@ -433,14 +433,16 @@ def _lanes(tags, key):
         return 0
 
 def multilane(tags, kind):
-    """F-0759: at least 2 lanes in one direction: lanes:forward/backward >= 2, a two-way road with 3+ lanes
-    (a shared centre turn lane, lanes:both_ways, does not count) or a one-way road with 2+ lanes."""
-    if _lanes(tags, "lanes:forward") >= 2 or _lanes(tags, "lanes:backward") >= 2:
-        return True
+    """F-0759: at least 2 lanes in one direction. Per-direction tags decide when present (lanes:forward/backward
+    >= 2); otherwise a one-way road with 2+ lanes or a two-way road with 4+ lanes (a shared centre turn lane,
+    lanes:both_ways, does not count). Three lanes without directions may be 1+1 with a turn lane – not counted
+    (a lower limit is the safe side, review D2)."""
+    if "lanes:forward" in tags or "lanes:backward" in tags:
+        return _lanes(tags, "lanes:forward") >= 2 or _lanes(tags, "lanes:backward") >= 2
     lanes = _lanes(tags, "lanes")
     if oneway(tags, kind) != 0:
         return lanes >= 2
-    return lanes - _lanes(tags, "lanes:both_ways") >= 3
+    return lanes - _lanes(tags, "lanes:both_ways") >= 4
 
 def oneway(tags, kind):
     v = tags.get("oneway")
