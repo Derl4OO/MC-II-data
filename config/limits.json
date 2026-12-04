@@ -125,7 +125,7 @@
    "motorroad": 120,
    "motorroad_needs_dual": true,
    "motorway": 120,
-   "law": "Code de la route / Wegcode art. 11; mimo obec Flandry 70, Valonsko 90, Brusel ve městě 30 (region podle hranic v OSM, ISO3166-2)",
+   "law": "Code de la route / Wegcode art. 11; mimo obec Flandry 70, Valonsko 90, Brusel 70 (art. 11.2 Région de Bruxelles-Capitale: 120 jen dálnice a 2+ pruhy v každém směru oddělené jinak než čarou), Brusel ve městě 30 (region podle hranic v OSM, ISO3166-2)",
    "regions": {
     "BE-VLG": {
      "rural": 70
@@ -135,7 +135,7 @@
     },
     "BE-BRU": {
      "urban": 30,
-     "rural": 90
+     "rural": 70
     }
    }
   },

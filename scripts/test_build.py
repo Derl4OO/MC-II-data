@@ -174,7 +174,7 @@ class CountryLimitTableTest(unittest.TestCase):
         "ad": (50, 60, 90, 90, 90, 90, None, 90),      # Llei 12/2021 art. 8 (CG = trunk/primary 90, CS 60; no motorways)
     }
     # Belgium outside towns by region (Justel art. 11 per region): rural, motorroad_single.
-    BE_REGIONS = {"BE-VLG": (70, 70), "BE-WAL": (90, 90)}
+    BE_REGIONS = {"BE-VLG": (70, 70), "BE-WAL": (90, 90), "BE-BRU": (70, 70)}  # BRU: art. 11.2 2° b) (F-0757)
     WET = {"it": {130: 110, 110: 90}, "fr": {130: 110, 110: 100, 90: 80}, "lu": {130: 110}}
 
     def tearDown(self):
