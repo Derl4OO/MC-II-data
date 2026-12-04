@@ -79,11 +79,10 @@
   "it": {
    "urban": 50,
    "rural": 90,
-   "rural_dual": 110,
    "motorroad": 110,
    "motorroad_needs_dual": true,
    "motorway": 130,
-   "law": "Codice della strada, art. 142 c. 1 (déšť: dálnice 110, hlavní silnice 90); 110 jen strada extraurbana principale s oddělenými pásy (art. 2 c. 3 B)",
+   "law": "Codice della strada, art. 142 c. 1 (déšť: dálnice 110, hlavní silnice 90); 110 jen strada extraurbana principale (art. 2 c. 3 B: oddělené pásy, značka začátku a konce = v OSM motorroad=yes), ostatní silnice mimo obec 90",
    "wet": {
     "130": 110,
     "110": 90

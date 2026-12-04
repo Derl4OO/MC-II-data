@@ -164,7 +164,7 @@ class CountryLimitTableTest(unittest.TestCase):
         "hr": (50, 90, 90, 90, 110, 110, 130, 90),     # ZSPC čl. 53 odst. 1, čl. 54 odst. 1
         "ch": (50, 80, 80, 80, 100, 100, 120, 80),     # VRV Art. 4a
         "li": (50, 80, 80, 80, 80, 80, 80, 80),        # VRV (LI) Art. 4a
-        "it": (50, 90, 110, 90, 90, 110, 130, 90),    # CdS art. 142 c. 1, art. 2 c. 3 B
+        "it": (50, 90, 90, 90, 90, 110, 130, 90),     # CdS art. 142 c. 1, art. 2 c. 3 B (110 only signed = motorroad, F-0758)
         "fr": (50, 80, 110, 80, 80, 110, 130, 80),    # Code de la route R413-2
         "es": (30, 90, 90, 90, 90, 120, 120, 90),     # RGC art. 48.1 a), art. 50.1
         "pt": (50, 90, 90, 90, 100, 100, 120, 90),     # Código da Estrada art. 27

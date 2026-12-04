@@ -24,7 +24,7 @@ Stav 4. 12. 2026 (balíky D1, D2). Na každé silnici má aplikace ukázat limit
 | SK | 50 | 90 | 90 | 130 | 8/2009 Z. z. § 16 ods. 2, 4 |
 | PL | 50 | 90 (2 pásy, 2+ pruhy 100) | 100 / 2 pásy 120 | 140 | PoRD art. 20 ust. 1, 3 |
 | FR | 50 | 80 (2 pásy 110) | 110 jen 2 pásy | 130 | Code de la route R413-2 |
-| IT | 50 | 90 (2 pásy 110) | 110 jen 2 pásy | 130 | CdS art. 2 c. 3, art. 142 |
+| IT | 50 | 90 (i 2 pásy bez značky) | 110 jen 2 pásy (značená extraurbana principale = `motorroad`) | 130 | CdS art. 2 c. 3, art. 142 |
 | ES | 30 (víc pruhů 50) | 90 | 120 jen 2 pásy | 120 | RGC art. 48, 50 |
 | BE | 50 (Brusel 30) | Flandry 70, Valonsko 90, Brusel 70 | 120 jen 2 pásy | 120 | Code de la route art. 11 (regionální znění) |
 | SI | 50 | 90 | 110 (hitra cesta) | 130 | ZPrCP čl. 46 |
