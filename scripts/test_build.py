@@ -146,5 +146,90 @@ class BorderRoadTest(unittest.TestCase):
             shutil.rmtree(parts)
             shutil.rmtree(out)
 
+class CountryLimitTableTest(unittest.TestCase):
+    """F-0718: legal default limit per country and road type, for roads without a posted limit.
+    Adding a country (Balkans, B2) = adding a row here, with the law and paragraph checked in its official text.
+    Columns: urban, rural, rural_dual (one carriageway of a divided primary/trunk), link (slip road of a divided
+    trunk), motorroad_single / motorroad_dual (motorroad=yes, two-way / one carriageway of a divided road),
+    motorway. None = no general limit (the app shows no sign)."""
+    COLUMNS = ("urban", "rural", "rural_dual", "link", "motorroad_single", "motorroad_dual", "motorway")
+    TABLE = {
+        "cz": (50, 90, 90, 90, 110, 110, 130),     # 361/2000 Sb. § 18 odst. 3, 4
+        "sk": (50, 90, 90, 90, 90, 90, 130),       # 8/2009 Z. z. § 16 ods. 2, 4 (130 only on diaľnica)
+        "pl": (50, 90, 100, 100, 100, 120, 140),   # Prawo o ruchu drogowym art. 20 ust. 1, ust. 3 pkt 1
+        "de": (50, 100, 100, 100, 100, 100, None),  # StVO § 3 Abs. 3 (Autobahn: no general limit)
+        "at": (50, 100, 100, 100, 100, 100, 130),  # StVO 1960 § 20 Abs. 2
+        "hu": (50, 90, 90, 90, 110, 110, 130),     # KRESZ § 26
+        "si": (50, 90, 90, 90, 110, 110, 130),     # ZPrCP čl. 46 odst. 3 (hitra cesta 110)
+        "hr": (50, 90, 90, 90, 110, 110, 130),     # ZSPC čl. 53 odst. 1, čl. 54 odst. 1
+        "ch": (50, 80, 80, 80, 100, 100, 120),     # VRV Art. 4a
+        "li": (50, 80, 80, 80, 80, 80, 80),        # VRV (LI) Art. 4a
+        "it": (50, 90, 110, 110, 110, 110, 130),   # CdS art. 142 c. 1, art. 2 c. 3 B
+        "fr": (50, 80, 110, 110, 110, 110, 130),   # Code de la route R413-2
+        "es": (30, 90, 90, 90, 120, 120, 120),     # RGC art. 48.1 a), art. 50.1
+        "pt": (50, 90, 90, 90, 100, 100, 120),     # Código da Estrada art. 27
+        "be": (50, None, None, None, 120, 120, 120),  # Code de la route art. 11 (outside towns: by region)
+        "nl": (50, 80, 80, 80, 100, 100, 100),     # RVV 1990 art. 20, 21
+        "lu": (50, 90, 90, 90, 90, 90, 130),       # Code de la route art. 139
+    }
+    # Belgium outside towns by region (Justel art. 11 per region): rural, motorroad_single.
+    BE_REGIONS = {"BE-VLG": (70, 120), "BE-WAL": (90, 120)}
+    WET = {"it": {130: 110, 110: 90}, "fr": {130: 110, 110: 100, 90: 80}, "lu": {130: 110}}
+
+    def tearDown(self):
+        build.set_country("cz")
+
+    @staticmethod
+    def row(urban=False, lat=None, lon=None):
+        f = build.implied_limit
+        return (
+            f({}, "secondary", True, lat, lon),
+            f({}, "secondary", urban, lat, lon),
+            f({"oneway": "yes", "lanes": "2"}, "primary", urban, lat, lon),
+            f({"oneway": "yes"}, "trunk_link", urban, lat, lon),
+            f({"motorroad": "yes"}, "trunk", urban, lat, lon),
+            f({"motorroad": "yes", "oneway": "yes", "lanes": "2"}, "trunk", urban, lat, lon),
+            f({}, "motorway", urban, lat, lon),
+        )
+
+    def test_every_country_with_limits_has_a_row(self):
+        import json
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "countries.json")
+        with open(path, encoding="utf-8") as f:
+            countries = {c["id"] for c in json.load(f)["countries"] if c.get("limits")}
+        self.assertEqual(countries, set(self.TABLE))
+
+    def test_table(self):
+        for cc, expected in self.TABLE.items():
+            with self.subTest(country=cc):
+                build.set_country(cc)
+                self.assertEqual(dict(zip(self.COLUMNS, self.row())), dict(zip(self.COLUMNS, expected)))
+
+    def test_living_street_and_wide_urban_street(self):
+        build.set_country("es")
+        self.assertEqual(build.implied_limit({"lanes": "4"}, "primary", True), 50)   # RGC art. 50.1 c)
+        self.assertEqual(build.implied_limit({}, "living_street", False), 20)
+
+    def test_belgian_regions(self):
+        build.set_country("be")
+        for code, (rural, motorroad) in self.BE_REGIONS.items():
+            with self.subTest(region=code):
+                build.REGION_CELLS.clear()
+                build.REGION_CELLS[(0, 0)] = code
+                self.assertEqual(build.implied_limit({}, "secondary", False, 0.001, 0.001), rural)
+                self.assertEqual(build.implied_limit({"motorroad": "yes"}, "trunk", False, 0.001, 0.001), motorroad)
+        build.REGION_CELLS.clear()
+        build.REGION_CELLS[(0, 0)] = "BE-BRU"
+        self.assertEqual(build.implied_limit({}, "secondary", True, 0.001, 0.001), 30)
+
+    def test_wet_road(self):
+        for cc, table in self.WET.items():
+            build.set_country(cc)
+            for dry, wet in table.items():
+                self.assertEqual(build.conditional_limits({}, dry), {"wet": wet})
+        build.set_country("cz")
+        self.assertEqual(build.conditional_limits({}, 130), {})
+
+
 if __name__ == "__main__":
     unittest.main()
