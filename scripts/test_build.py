@@ -219,7 +219,8 @@ class CountryLimitTableTest(unittest.TestCase):
 
     def test_single_carriageway_motorroad_f0709(self):
         build.set_country("it")
-        self.assertEqual(build.implied_limit({"motorroad": "yes", "lanes": "4"}, "trunk", False), 110)  # 2x2 drawn as one way
+        self.assertEqual(build.implied_limit({"motorroad": "yes", "lanes": "4"}, "trunk", False), 90)  # two-way, not divided
+        self.assertEqual(build.implied_limit({"motorroad": "yes", "oneway": "yes", "lanes": "1"}, "trunk", False), 110)
         self.assertEqual(build.implied_limit({"motorroad": "yes", "oneway": "yes"}, "trunk_link", False), 90)
         build.set_country("cz")  # CZ: 110 also without divided carriageways (361/2000 Sb. § 18 odst. 3)
         self.assertEqual(build.implied_limit({"motorroad": "yes"}, "trunk", False), 110)

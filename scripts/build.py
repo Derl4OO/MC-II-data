@@ -382,8 +382,9 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
         return rules.get("urban")
     motorroad = tags.get("motorroad") == "yes" or base == "trunk" and rules.get("trunk_is_motorroad")
     # F-0709: FR/IT/ES/BE give the motorroad limit only to divided roads (FR R413-2, IT CdS art. 2 c. 3 B + art. 142,
-    # ES RGC art. 48, BE art. 11.2); a two-way road counts as divided only when drawn as one way with 4+ lanes.
-    if motorroad and rules.get("motorroad_needs_dual") and not (dual or lanes >= 4 and not kind.endswith("_link")):
+    # ES RGC art. 48, BE art. 11.2). Divided = one carriageway drawn as a one-way way; a two-way way is not divided,
+    # even with 4 lanes (a lower limit is the safe side when a divided road is drawn as one way).
+    if motorroad and rules.get("motorroad_needs_dual") and not dual:
         motorroad = False
     if motorroad:
         if dual and rules.get("motorroad_dual"):
