@@ -392,6 +392,9 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
     # PL: 100 only with at least 2 lanes in each direction (PoRD art. 20 ust. 3 pkt 1 c); no lanes tag = 90.
     if dual and rules.get("rural_dual") and lanes >= rules.get("rural_dual_min_lanes", 0):
         return rules["rural_dual"]
+    # F-0719: AD main roads (CG = trunk/primary in OSM) 90, the rest 60 (Llei 12/2021, art. 8).
+    if base in ("trunk", "primary") and rules.get("rural_main"):
+        return rules["rural_main"]
     return rules.get("rural")
 
 URBAN_CELLS = set()

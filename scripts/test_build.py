@@ -171,6 +171,7 @@ class CountryLimitTableTest(unittest.TestCase):
         "be": (50, None, None, None, None, 120, 120),  # Code de la route art. 11 (outside towns: by region)
         "nl": (50, 80, 80, 80, 100, 100, 100),     # RVV 1990 art. 20, 21
         "lu": (50, 90, 90, 90, 90, 90, 130),       # Code de la route art. 139
+        "ad": (50, 60, 90, 90, 90, 90, None),      # Llei 12/2021 art. 8 (CG = trunk/primary 90, CS 60; no motorways)
     }
     # Belgium outside towns by region (Justel art. 11 per region): rural, motorroad_single.
     BE_REGIONS = {"BE-VLG": (70, 70), "BE-WAL": (90, 90)}
@@ -231,6 +232,12 @@ class CountryLimitTableTest(unittest.TestCase):
         self.assertEqual(build.implied_limit({}, "motorway", True), 130)  # built-up area nearby is not a town sign
         build.set_country("sk")  # SK: in a town 50 on every road (8/2009 Z. z. § 16 ods. 4)
         self.assertEqual(build.speed_limit({"zone:traffic": "SK:urban"}, "motorway"), 50)
+
+    def test_andorra_secondary_roads_f0719(self):
+        build.set_country("ad")
+        self.assertEqual(build.implied_limit({}, "tertiary", False), 60)
+        self.assertEqual(build.implied_limit({}, "primary", False), 90)
+        self.assertEqual(build.implied_limit({}, "primary", True), 50)
 
     def test_belgian_regions(self):
         build.set_country("be")
