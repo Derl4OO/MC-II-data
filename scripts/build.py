@@ -118,9 +118,12 @@ ALL_RULES = _load_rules()
 RULES = dict(ALL_RULES.get("cz", {}))
 
 def rules_for(raw):
-    """Rules of the country named in a tag value like "DE:rural" (the build's country otherwise)."""
-    country = raw.split(":")[0] if ":" in raw else ""
-    return ALL_RULES.get(country, RULES)
+    """Rules of the country named in a tag value like "DE:rural" (the build's country otherwise); a region code like
+    "BE-BRU:urban" adds the region's own rules (F-0710: Brussels 30, not the national 50)."""
+    code = raw.split(":")[0] if ":" in raw else ""
+    rules = ALL_RULES.get(code.split("-")[0], RULES)
+    region = rules.get("regions", {}).get(code.upper()) if "-" in code else None
+    return dict(rules, **region) if region else rules
 
 def set_country(cc):
     RULES.clear()

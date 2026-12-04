@@ -244,6 +244,16 @@ class CountryLimitTableTest(unittest.TestCase):
         build.REGION_CELLS[(0, 0)] = "BE-BRU"
         self.assertEqual(build.implied_limit({}, "secondary", True, 0.001, 0.001), 30)
 
+    def test_region_in_tag_f0710(self):
+        build.set_country("be")
+        self.assertEqual(build.speed_limit({"maxspeed": "BE-BRU:urban"}, "residential"), 30)
+        self.assertEqual(build.speed_limit({"maxspeed:type": "BE-VLG:rural"}, "secondary"), 70)
+        self.assertEqual(build.speed_limit({"zone:traffic": "BE-WAL:rural"}, "secondary"), 90)
+        self.assertEqual(build.speed_limit({"maxspeed": "BE:urban"}, "residential"), 50)
+        build.set_country("cz")  # a foreign region tag at a border is read by its own country's rules
+        self.assertEqual(build.speed_limit({"maxspeed": "BE-BRU:urban"}, "residential"), 30)
+        self.assertEqual(build.speed_limit({"maxspeed": "CZ:urban"}, "residential"), 50)
+
     def test_wet_road(self):
         for cc, table in self.WET.items():
             build.set_country(cc)
