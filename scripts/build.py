@@ -400,6 +400,10 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
     # PL: 100 only with at least 2 lanes in each direction (PoRD art. 20 ust. 3 pkt 1 c); no lanes tag = 90.
     if dual and rules.get("rural_dual") and lanes >= rules.get("rural_dual_min_lanes", 0):
         return rules["rural_dual"]
+    # F-0759: FR 90 on sections with at least 2 lanes in one direction (Code de la route R413-2), not on slip roads
+    # or roundabouts; no lanes tags = the plain rural limit.
+    if rules.get("rural_multilane") and not roundabout and not kind.endswith("_link") and multilane(tags, kind):
+        return rules["rural_multilane"]
     # F-0719: AD main roads (CG = trunk/primary in OSM) 90, the rest 60 (Llei 12/2021, art. 8).
     if base in ("trunk", "primary") and rules.get("rural_main"):
         return rules["rural_main"]
@@ -408,6 +412,22 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
 URBAN_CELLS = set()
 # Quality check written to meta.json: road pieces with a posted limit, with a default limit, and without any.
 LIMIT_STATS = {"signed": 0, "implied": 0, "none": 0}
+
+def _lanes(tags, key):
+    try:
+        return int(tags.get(key, "0").split(";")[0])
+    except ValueError:
+        return 0
+
+def multilane(tags, kind):
+    """F-0759: at least 2 lanes in one direction: lanes:forward/backward >= 2, a two-way road with 3+ lanes
+    (a shared centre turn lane, lanes:both_ways, does not count) or a one-way road with 2+ lanes."""
+    if _lanes(tags, "lanes:forward") >= 2 or _lanes(tags, "lanes:backward") >= 2:
+        return True
+    lanes = _lanes(tags, "lanes")
+    if oneway(tags, kind) != 0:
+        return lanes >= 2
+    return lanes - _lanes(tags, "lanes:both_ways") >= 3
 
 def oneway(tags, kind):
     v = tags.get("oneway")

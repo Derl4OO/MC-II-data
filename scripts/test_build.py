@@ -225,6 +225,25 @@ class CountryLimitTableTest(unittest.TestCase):
         self.assertEqual(build.implied_limit({"junction": "circular", "oneway": "yes"}, "trunk", False), 80)
         self.assertEqual(build.implied_limit({"junction": "roundabout", "motorroad": "yes"}, "trunk", False), 80)
 
+    def test_french_two_lanes_in_one_direction_f0759(self):
+        build.set_country("fr")
+        f = build.implied_limit
+        self.assertEqual(f({"lanes": "3"}, "primary", False), 90)
+        self.assertEqual(f({"lanes": "4", "lanes:forward": "2", "lanes:backward": "2"}, "secondary", False), 90)
+        self.assertEqual(f({"lanes": "3", "lanes:both_ways": "1"}, "primary", False), 80)  # centre turn lane
+        self.assertEqual(f({"oneway": "yes", "lanes": "2"}, "secondary", False), 90)
+        self.assertEqual(f({"lanes": "2"}, "primary", False), 80)
+        self.assertEqual(f({"motorroad": "yes", "lanes": "4"}, "trunk", False), 90)   # two-way, not divided
+        self.assertEqual(f({"oneway": "yes", "lanes": "2"}, "primary", False), 110)   # divided road wins
+        self.assertEqual(f({"junction": "roundabout", "lanes": "2"}, "primary", False), 80)
+        self.assertEqual(f({"oneway": "yes", "lanes": "2"}, "primary_link", False), 80)
+        self.assertEqual(f({"lanes": "4"}, "primary", True), 50)
+        self.assertEqual(build.conditional_limits({}, 90), {"wet": 80})
+        build.set_country("it")  # other countries unchanged
+        self.assertEqual(f({"lanes": "3"}, "primary", False), 90)
+        build.set_country("cz")
+        self.assertEqual(f({"lanes": "4"}, "primary", False), 90)
+
     def test_single_carriageway_motorroad_f0709(self):
         build.set_country("it")
         self.assertEqual(build.implied_limit({"motorroad": "yes", "lanes": "4"}, "trunk", False), 90)  # two-way, not divided

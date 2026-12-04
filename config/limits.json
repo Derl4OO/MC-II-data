@@ -1,5 +1,5 @@
 {
- "_info": "Zákonné limity (km/h) tam, kde silnice nemá zapsaný limit. Obecné limity platí pro motocykly stejně jako pro osobní auta. Začínající řidiči mají nižší limity, které data zatím nerozlišují: FR prvních 3 roky (permis probatoire, Code de la route R413-5) dálnice 110 (100, kde je jinak méně než 130), oddělené pásy 100, 2 pruhy v jednom směru 80; IT prvních 3 roky i se skupinou A, A2 (CdS art. 117 c. 2) dálnice 100, strada extraurbana principale 90. HR zvláštní limity pro mladé řidiče nemá (ZSPC, NN 145/24). Zdroj čísel: Evropská komise, Your Europe – Road rules and safety (stránka každé země, převzato 3. 11. 2026) a uvedený zákon. null = bez obecného limitu (DE dálnice) nebo neurčeno (pak se limit ukáže jen tam, kde je zapsaný v OSM). urban_motorway = dálnice nebo silnice pro motorová vozidla v obci, jen když je obec u silnice zapsaná (CZ 80; podle zástavby se neodhaduje), urban_multilane = ve městě silnice se 2+ pruhy v jednom směru (ES), rural_main = mimo obec hlavní silnice trunk/primary (AD), rural_dual = mimo obec silnice s oddělenými jízdními pásy (nájezdy ne), rural_dual_min_lanes = jen s aspoň tolika pruhy v jednom směru (PL 2), motorroad = silnice pro motorová vozidla / rychlostní silnice, motorroad_dual = totéž se 2 pásy (PL), motorroad_needs_dual = limit motorroad jen při oddělených pásech, jinak limit mimo obec (FR, IT, ES, BE). wet = limit za mokra podle zákona (aplikace ho použije, když prší). regions = jiná pravidla v regionu (podle hranic v OSM).",
+ "_info": "Zákonné limity (km/h) tam, kde silnice nemá zapsaný limit. Obecné limity platí pro motocykly stejně jako pro osobní auta. Začínající řidiči mají nižší limity, které data zatím nerozlišují: FR prvních 3 roky (permis probatoire, Code de la route R413-5) dálnice 110 (100, kde je jinak méně než 130), oddělené pásy 100, 2 pruhy v jednom směru 80; IT prvních 3 roky i se skupinou A, A2 (CdS art. 117 c. 2) dálnice 100, strada extraurbana principale 90. HR zvláštní limity pro mladé řidiče nemá (ZSPC, NN 145/24). Zdroj čísel: Evropská komise, Your Europe – Road rules and safety (stránka každé země, převzato 3. 11. 2026) a uvedený zákon. null = bez obecného limitu (DE dálnice) nebo neurčeno (pak se limit ukáže jen tam, kde je zapsaný v OSM). urban_motorway = dálnice nebo silnice pro motorová vozidla v obci, jen když je obec u silnice zapsaná (CZ 80; podle zástavby se neodhaduje), urban_multilane = ve městě silnice se 2+ pruhy v jednom směru (ES), rural_main = mimo obec hlavní silnice trunk/primary (AD), rural_multilane = mimo obec úsek s aspoň 2 pruhy v jednom směru (FR 90; ne nájezd, ne kruhový objezd), rural_dual = mimo obec silnice s oddělenými jízdními pásy (nájezdy ne), rural_dual_min_lanes = jen s aspoň tolika pruhy v jednom směru (PL 2), motorroad = silnice pro motorová vozidla / rychlostní silnice, motorroad_dual = totéž se 2 pásy (PL), motorroad_needs_dual = limit motorroad jen při oddělených pásech, jinak limit mimo obec (FR, IT, ES, BE). wet = limit za mokra podle zákona (aplikace ho použije, když prší). regions = jiná pravidla v regionu (podle hranic v OSM).",
  "rules": {
   "cz": {
    "urban": 50,
@@ -92,10 +92,11 @@
    "urban": 50,
    "rural": 80,
    "rural_dual": 110,
+   "rural_multilane": 90,
    "motorroad": 110,
    "motorroad_needs_dual": true,
    "motorway": 130,
-   "law": "Code de la route, art. R413-2 (déšť: dálnice 110, 110→100, 90→80); departementy mohou mít 90 – v OSM zapsané",
+   "law": "Code de la route, art. R413-2 (úsek se 2+ pruhy v jednom směru 90; déšť: dálnice 110, 110→100, 90→80); departementy mohou mít 90 – v OSM zapsané",
    "wet": {
     "130": 110,
     "110": 100,
