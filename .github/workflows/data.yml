@@ -5,7 +5,7 @@ name: Data MotoCesta (Evropa)
 
 on:
   schedule:
-    - cron: "17 3 * * 1"   # každé pondělí ráno
+    - cron: "17 0 * * *"   # Z-025: dočasně každou noc 1:17 (zimní čas) do prvního úspěšného ostrého běhu, pak zpět "17 0 * * 1" (pondělí 1:17)
   workflow_dispatch:
     inputs:
       zkouska:
