@@ -63,9 +63,14 @@ def parse_line(line):
 
 VARIABLE = ("signals", "variable")
 
+def _variable(raw):
+    """F-0756: "signals" / "variable" anywhere in a value, also in a list ("signals;130", "30 mph;signals")."""
+    return any(part in VARIABLE for part in re.split(r"[ ;]+", raw.lower()))
+
 def variable_signs(tags):
-    """F-0717: the limit is shown only by variable signs ("maxspeed=signals") – the road gets no limit at all."""
-    return any(tags.get(k, "").lower().split(" ")[0] in VARIABLE for k in ("maxspeed", "maxspeed:forward", "maxspeed:backward"))
+    """F-0717: the limit is shown only by variable signs ("maxspeed=signals") – the road gets no limit at all.
+    F-0756: also "maxspeed:type=signals" and lists like "signals;130"."""
+    return any(_variable(tags.get(k, "")) for k in ("maxspeed", "maxspeed:forward", "maxspeed:backward", "maxspeed:type"))
 
 ZONE_RE = re.compile(r"^[a-z]{2}(?:-[a-z0-9]+)?:(?:zone:?)?(\d{1,3})$")  # country code first: not "survey:2020"
 
@@ -90,13 +95,13 @@ def speed_limit(tags, kind):
         raw = tags.get(key, "").lower()
         if not raw:
             continue
+        if _variable(raw):
+            return None  # F-0717, F-0756: only variable signs (motorway gantries) – no default limit either
         first = raw.split(" ")[0]
         if first.isdigit() and int(first) > 0:
             return int(int(first) * 1.609) if "mph" in raw else int(first)
         if first == "none":
             return None  # no general limit (German Autobahn) – the app shows no sign
-        if first in VARIABLE:
-            return None  # F-0717: only variable signs (motorway gantries) – no default limit either
         # F-0510: zone limits "DE:30", "CZ:zone30", "DE:zone:30" (e.g. zone:maxspeed) – the number at the end.
         zone = ZONE_RE.search(first)
         if zone and 5 <= int(zone.group(1)) <= 130:

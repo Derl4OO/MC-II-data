@@ -9,7 +9,7 @@ Stav 4. 12. 2026 (balíky D1, D2). Na každé silnici má aplikace ukázat limit
 - **`scripts/test_build.py`**, třída `CountryLimitTableTest` – tabulka **země × druh silnice → limit** pro všechny země s limity. Země s `limits: true` bez řádku v tabulce test nepustí.
 
 ## 2. Pořadí, jak se limit určí (každý úsek silnice)
-1. **Zapsaný limit** `maxspeed` (u limitu jen pro jeden směr: jednosměrka svůj směr, jinak nižší z obou). `none` = bez limitu (německá dálnice), `signals` / `variable` = jen proměnné značky → bez limitu.
+1. **Zapsaný limit** `maxspeed` (u limitu jen pro jeden směr: jednosměrka svůj směr, jinak nižší z obou). `none` = bez limitu (německá dálnice), `signals` / `variable` = jen proměnné značky → bez limitu (i v `maxspeed:type` a v seznamu hodnot, např. `signals;130`).
 2. **Druh limitu nebo zóna** (`maxspeed:type`, `source:maxspeed`, `zone:maxspeed`, `zone:traffic`, např. `CZ:urban`, `DE:zone30`, `BE-BRU:urban`) → číslo ze zóny nebo pravidlo země / regionu. Zapsaná obec na dálnici nebo silnici pro motorová vozidla: `urban_motorway` (CZ 80).
 3. Bez zápisu **zákonný limit podle druhu silnice a obce**:
    - obec = plochy zástavby OSM (`landuse=residential/retail/commercial`, v CZ a SK i hustota budov), přechod se přitáhne ke značce obce do 400 m. Dálnice se podle zástavby za obec nepovažují.
