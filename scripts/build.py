@@ -354,12 +354,13 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
     base = kind.replace("_link", "")
     if base == "motorway": return rules.get("motorway")
     if base == "living_street": return 20
-    dual = oneway(tags, kind) != 0 and base in ("trunk", "primary")
+    try:
+        lanes = int(tags.get("lanes", "0").split(";")[0])
+    except ValueError:
+        lanes = 0
+    # F-0708: one carriageway of a divided road – not a slip road (*_link is one-way, but not a divided road).
+    dual = oneway(tags, kind) != 0 and base in ("trunk", "primary") and not kind.endswith("_link")
     if urban or base == "residential":
-        try:
-            lanes = int(tags.get("lanes", "0").split(";")[0])
-        except ValueError:
-            lanes = 0
         wide = lanes >= 4 or (oneway(tags, kind) != 0 and lanes >= 2)
         if wide and rules.get("urban_multilane"):
             return rules["urban_multilane"]
@@ -368,7 +369,8 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
         if dual and rules.get("motorroad_dual"):
             return rules["motorroad_dual"]
         return rules.get("motorroad", rules.get("rural"))
-    if dual and rules.get("rural_dual"):
+    # PL: 100 only with at least 2 lanes in each direction (PoRD art. 20 ust. 3 pkt 1 c); no lanes tag = 90.
+    if dual and rules.get("rural_dual") and lanes >= rules.get("rural_dual_min_lanes", 0):
         return rules["rural_dual"]
     return rules.get("rural")
 

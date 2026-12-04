@@ -156,7 +156,7 @@ class CountryLimitTableTest(unittest.TestCase):
     TABLE = {
         "cz": (50, 90, 90, 90, 110, 110, 130),     # 361/2000 Sb. § 18 odst. 3, 4
         "sk": (50, 90, 90, 90, 90, 90, 130),       # 8/2009 Z. z. § 16 ods. 2, 4 (130 only on diaľnica)
-        "pl": (50, 90, 100, 100, 100, 120, 140),   # Prawo o ruchu drogowym art. 20 ust. 1, ust. 3 pkt 1
+        "pl": (50, 90, 100, 90, 100, 120, 140),    # Prawo o ruchu drogowym art. 20 ust. 1, ust. 3 pkt 1
         "de": (50, 100, 100, 100, 100, 100, None),  # StVO § 3 Abs. 3 (Autobahn: no general limit)
         "at": (50, 100, 100, 100, 100, 100, 130),  # StVO 1960 § 20 Abs. 2
         "hu": (50, 90, 90, 90, 110, 110, 130),     # KRESZ § 26
@@ -164,8 +164,8 @@ class CountryLimitTableTest(unittest.TestCase):
         "hr": (50, 90, 90, 90, 110, 110, 130),     # ZSPC čl. 53 odst. 1, čl. 54 odst. 1
         "ch": (50, 80, 80, 80, 100, 100, 120),     # VRV Art. 4a
         "li": (50, 80, 80, 80, 80, 80, 80),        # VRV (LI) Art. 4a
-        "it": (50, 90, 110, 110, 110, 110, 130),   # CdS art. 142 c. 1, art. 2 c. 3 B
-        "fr": (50, 80, 110, 110, 110, 110, 130),   # Code de la route R413-2
+        "it": (50, 90, 110, 90, 110, 110, 130),    # CdS art. 142 c. 1, art. 2 c. 3 B
+        "fr": (50, 80, 110, 80, 110, 110, 130),    # Code de la route R413-2
         "es": (30, 90, 90, 90, 120, 120, 120),     # RGC art. 48.1 a), art. 50.1
         "pt": (50, 90, 90, 90, 100, 100, 120),     # Código da Estrada art. 27
         "be": (50, None, None, None, 120, 120, 120),  # Code de la route art. 11 (outside towns: by region)
@@ -209,6 +209,12 @@ class CountryLimitTableTest(unittest.TestCase):
         build.set_country("es")
         self.assertEqual(build.implied_limit({"lanes": "4"}, "primary", True), 50)   # RGC art. 50.1 c)
         self.assertEqual(build.implied_limit({}, "living_street", False), 20)
+
+    def test_polish_divided_road_needs_two_lanes_f0708(self):
+        build.set_country("pl")
+        self.assertEqual(build.implied_limit({"oneway": "yes"}, "primary", False), 90)
+        self.assertEqual(build.implied_limit({"oneway": "yes", "lanes": "1"}, "trunk", False), 90)
+        self.assertEqual(build.implied_limit({"oneway": "yes", "lanes": "2"}, "trunk", False), 100)
 
     def test_belgian_regions(self):
         build.set_country("be")
