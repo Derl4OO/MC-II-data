@@ -383,6 +383,10 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
     roundabout = tags.get("junction") in ("roundabout", "circular")
     dual = oneway(tags, kind) != 0 and base in ("trunk", "primary") and not kind.endswith("_link") and not roundabout
     if urban or base == "residential":
+        # F-0760: a motorroad in a built-up area – CZ 80 (361/2000 Sb. § 18 odst. 4), elsewhere the urban limit.
+        # Motorways are never guessed to be in a town (they return above).
+        if tags.get("motorroad") == "yes" and rules.get("urban_motorway"):
+            return rules["urban_motorway"]
         wide = lanes >= 4 or (oneway(tags, kind) != 0 and lanes >= 2)
         if wide and rules.get("urban_multilane"):
             return rules["urban_multilane"]

@@ -258,8 +258,13 @@ class CountryLimitTableTest(unittest.TestCase):
         self.assertEqual(build.speed_limit({"maxspeed:type": "CZ:urban", "motorroad": "yes"}, "trunk"), 80)
         self.assertEqual(build.speed_limit({"zone:traffic": "CZ:urban"}, "primary"), 50)
         self.assertEqual(build.implied_limit({}, "motorway", True), 130)  # built-up area nearby is not a town sign
+        # F-0760: a motorroad in a built-up area (town not tagged) 80, not 50; SK keeps 50
+        self.assertEqual(build.implied_limit({"motorroad": "yes"}, "trunk", True), 80)
+        self.assertEqual(build.implied_limit({"motorroad": "yes", "oneway": "yes"}, "trunk_link", True), 80)
+        self.assertEqual(build.implied_limit({}, "trunk", True), 50)
         build.set_country("sk")  # SK: in a town 50 on every road (8/2009 Z. z. § 16 ods. 4)
         self.assertEqual(build.speed_limit({"zone:traffic": "SK:urban"}, "motorway"), 50)
+        self.assertEqual(build.implied_limit({"motorroad": "yes"}, "trunk", True), 50)
 
     def test_andorra_secondary_roads_f0719(self):
         build.set_country("ad")
