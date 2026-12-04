@@ -254,6 +254,30 @@ class CountryLimitTableTest(unittest.TestCase):
         self.assertEqual(build.speed_limit({"maxspeed": "BE-BRU:urban"}, "residential"), 30)
         self.assertEqual(build.speed_limit({"maxspeed": "CZ:urban"}, "residential"), 50)
 
+    def test_variable_signs_give_no_limit_f0717(self):
+        import shutil
+        import tempfile
+        import merge
+        build.set_country("at")
+        self.assertIsNone(build.speed_limit({"maxspeed": "signals"}, "motorway"))
+        self.assertIsNone(build.speed_limit({"maxspeed": "variable"}, "trunk"))
+        self.assertEqual(build.speed_limit({"maxspeed:forward": "signals", "maxspeed:backward": "100"}, "trunk"), 100)
+        work = tempfile.mkdtemp()
+        try:
+            opl = os.path.join(work, "roads.opl")
+            with open(opl, "w", encoding="utf-8") as f:
+                f.write("w1 v1 Thighway=motorway,maxspeed=signals Nn1x16.0y48.0,n2x16.01y48.0\n")
+                f.write("w2 v1 Thighway=motorway Nn3x16.0y48.01,n4x16.01y48.01\n")
+            build.URBAN_CELLS.add((0, 0))  # far away; the build only needs some built-up cells
+            build.build_roads([opl], work)
+            roads = {}
+            for path in os.listdir(os.path.join(work, "roads")):
+                roads.update({r["id"]: r["limit"] for r in merge.inflate(os.path.join(work, "roads", path))})
+            self.assertEqual(roads, {1: None, 2: 130})
+        finally:
+            build.URBAN_CELLS.clear()
+            shutil.rmtree(work)
+
     def test_wet_road(self):
         for cc, table in self.WET.items():
             build.set_country(cc)

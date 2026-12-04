@@ -61,6 +61,12 @@ def parse_line(line):
             y = float(val) if val else None
     return kind, oid, tags, nodes if kind == "w" else (x, y)
 
+VARIABLE = ("signals", "variable")
+
+def variable_signs(tags):
+    """F-0717: the limit is shown only by variable signs ("maxspeed=signals") – the road gets no limit at all."""
+    return any(tags.get(k, "").lower().split(" ")[0] in VARIABLE for k in ("maxspeed", "maxspeed:forward", "maxspeed:backward"))
+
 ZONE_RE = re.compile(r"^[a-z]{2}(?:-[a-z0-9]+)?:(?:zone:?)?(\d{1,3})$")  # country code first: not "survey:2020"
 
 def speed_limit(tags, kind):
@@ -89,6 +95,8 @@ def speed_limit(tags, kind):
             return int(int(first) * 1.609) if "mph" in raw else int(first)
         if first == "none":
             return None  # no general limit (German Autobahn) – the app shows no sign
+        if first in VARIABLE:
+            return None  # F-0717: only variable signs (motorway gantries) – no default limit either
         # F-0510: zone limits "DE:30", "CZ:zone30", "DE:zone:30" (e.g. zone:maxspeed) – the number at the end.
         zone = ZONE_RE.search(first)
         if zone and 5 <= int(zone.group(1)) <= 130:
@@ -430,7 +438,7 @@ def build_roads(files, out_dir):
                 limit = speed_limit(tags, kind)
                 # "signed": the limit is posted in OSM (sign, zone), not just the road-class default.
                 signed = speed_limit(tags, "") is not None
-                if limit is not None or not URBAN_CELLS:
+                if limit is not None or not URBAN_CELLS or variable_signs(tags):
                     pieces = [(0, len(nodes) - 1, limit)]
                 else:
                     # No tag: implied limit, split where the road enters or leaves a built-up area
