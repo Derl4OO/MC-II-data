@@ -164,16 +164,16 @@ class CountryLimitTableTest(unittest.TestCase):
         "hr": (50, 90, 90, 90, 110, 110, 130),     # ZSPC čl. 53 odst. 1, čl. 54 odst. 1
         "ch": (50, 80, 80, 80, 100, 100, 120),     # VRV Art. 4a
         "li": (50, 80, 80, 80, 80, 80, 80),        # VRV (LI) Art. 4a
-        "it": (50, 90, 110, 90, 110, 110, 130),    # CdS art. 142 c. 1, art. 2 c. 3 B
-        "fr": (50, 80, 110, 80, 110, 110, 130),    # Code de la route R413-2
-        "es": (30, 90, 90, 90, 120, 120, 120),     # RGC art. 48.1 a), art. 50.1
+        "it": (50, 90, 110, 90, 90, 110, 130),    # CdS art. 142 c. 1, art. 2 c. 3 B
+        "fr": (50, 80, 110, 80, 80, 110, 130),    # Code de la route R413-2
+        "es": (30, 90, 90, 90, 90, 120, 120),     # RGC art. 48.1 a), art. 50.1
         "pt": (50, 90, 90, 90, 100, 100, 120),     # Código da Estrada art. 27
-        "be": (50, None, None, None, 120, 120, 120),  # Code de la route art. 11 (outside towns: by region)
+        "be": (50, None, None, None, None, 120, 120),  # Code de la route art. 11 (outside towns: by region)
         "nl": (50, 80, 80, 80, 100, 100, 100),     # RVV 1990 art. 20, 21
         "lu": (50, 90, 90, 90, 90, 90, 130),       # Code de la route art. 139
     }
     # Belgium outside towns by region (Justel art. 11 per region): rural, motorroad_single.
-    BE_REGIONS = {"BE-VLG": (70, 120), "BE-WAL": (90, 120)}
+    BE_REGIONS = {"BE-VLG": (70, 70), "BE-WAL": (90, 90)}
     WET = {"it": {130: 110, 110: 90}, "fr": {130: 110, 110: 100, 90: 80}, "lu": {130: 110}}
 
     def tearDown(self):
@@ -215,6 +215,13 @@ class CountryLimitTableTest(unittest.TestCase):
         self.assertEqual(build.implied_limit({"oneway": "yes"}, "primary", False), 90)
         self.assertEqual(build.implied_limit({"oneway": "yes", "lanes": "1"}, "trunk", False), 90)
         self.assertEqual(build.implied_limit({"oneway": "yes", "lanes": "2"}, "trunk", False), 100)
+
+    def test_single_carriageway_motorroad_f0709(self):
+        build.set_country("it")
+        self.assertEqual(build.implied_limit({"motorroad": "yes", "lanes": "4"}, "trunk", False), 110)  # 2x2 drawn as one way
+        self.assertEqual(build.implied_limit({"motorroad": "yes", "oneway": "yes"}, "trunk_link", False), 90)
+        build.set_country("cz")  # CZ: 110 also without divided carriageways (361/2000 Sb. § 18 odst. 3)
+        self.assertEqual(build.implied_limit({"motorroad": "yes"}, "trunk", False), 110)
 
     def test_belgian_regions(self):
         build.set_country("be")

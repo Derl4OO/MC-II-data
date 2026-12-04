@@ -1,5 +1,5 @@
 {
- "_info": "Zákonné limity (km/h) tam, kde silnice nemá zapsaný limit. Motocykly mají ve všech těchto zemích stejné obecné limity jako osobní auta. Zdroj čísel: Evropská komise, Your Europe – Road rules and safety (stránka každé země, převzato 3. 11. 2026) a uvedený zákon. null = bez obecného limitu (DE dálnice) nebo neurčeno (pak se limit ukáže jen tam, kde je zapsaný v OSM). urban_multilane = ve městě silnice se 2+ pruhy v jednom směru (ES), rural_dual = mimo obec silnice s oddělenými jízdními pásy (nájezdy ne), rural_dual_min_lanes = jen s aspoň tolika pruhy v jednom směru (PL 2), motorroad = silnice pro motorová vozidla / rychlostní silnice, motorroad_dual = totéž se 2 pásy (PL). wet = limit za mokra podle zákona (aplikace ho použije, když prší). regions = jiná pravidla v regionu (podle hranic v OSM).",
+ "_info": "Zákonné limity (km/h) tam, kde silnice nemá zapsaný limit. Motocykly mají ve všech těchto zemích stejné obecné limity jako osobní auta. Zdroj čísel: Evropská komise, Your Europe – Road rules and safety (stránka každé země, převzato 3. 11. 2026) a uvedený zákon. null = bez obecného limitu (DE dálnice) nebo neurčeno (pak se limit ukáže jen tam, kde je zapsaný v OSM). urban_multilane = ve městě silnice se 2+ pruhy v jednom směru (ES), rural_dual = mimo obec silnice s oddělenými jízdními pásy (nájezdy ne), rural_dual_min_lanes = jen s aspoň tolika pruhy v jednom směru (PL 2), motorroad = silnice pro motorová vozidla / rychlostní silnice, motorroad_dual = totéž se 2 pásy (PL), motorroad_needs_dual = limit motorroad jen při oddělených pásech, jinak limit mimo obec (FR, IT, ES, BE). wet = limit za mokra podle zákona (aplikace ho použije, když prší). regions = jiná pravidla v regionu (podle hranic v OSM).",
  "rules": {
   "cz": {
    "urban": 50,
@@ -80,6 +80,7 @@
    "rural": 90,
    "rural_dual": 110,
    "motorroad": 110,
+   "motorroad_needs_dual": true,
    "motorway": 130,
    "law": "Codice della strada, art. 142 (déšť: dálnice 110, hlavní silnice 90)",
    "wet": {
@@ -92,6 +93,7 @@
    "rural": 80,
    "rural_dual": 110,
    "motorroad": 110,
+   "motorroad_needs_dual": true,
    "motorway": 130,
    "law": "Code de la route, art. R413-2 (déšť: dálnice 110, 110→100, 90→80); departementy mohou mít 90 – v OSM zapsané",
    "wet": {
@@ -105,6 +107,7 @@
    "urban_multilane": 50,
    "rural": 90,
    "motorroad": 120,
+   "motorroad_needs_dual": true,
    "motorway": 120,
    "law": "Reglamento General de Circulación, art. 48 a 50"
   },
@@ -119,6 +122,7 @@
    "urban": 50,
    "rural": null,
    "motorroad": 120,
+   "motorroad_needs_dual": true,
    "motorway": 120,
    "law": "Code de la route / Wegcode art. 11; mimo obec Flandry 70, Valonsko 90, Brusel ve městě 30 (region podle hranic v OSM, ISO3166-2)",
    "regions": {
