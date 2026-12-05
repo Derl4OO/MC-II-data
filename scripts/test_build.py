@@ -362,5 +362,26 @@ class CountryLimitTableTest(unittest.TestCase):
         self.assertEqual(build.conditional_limits({}, 130), {})
 
 
+
+class TranslitTest(unittest.TestCase):
+    """F-0713: one letter table for the data and both apps (config/translit.json)."""
+
+    def test_table(self):
+        import translit
+        for letter, latin in translit.LETTERS.items():
+            self.assertEqual(len(letter), 1, letter)
+            self.assertEqual(letter, letter.lower(), letter)
+            self.assertRegex(latin, r"^[a-z]*$", letter)
+
+    def test_cases(self):
+        import json
+        import translit
+        with open(translit._PATH, encoding="utf-8") as f:
+            cases = json.load(f)["tests"]
+        self.assertGreaterEqual(len(cases), 10)
+        for text, key in cases:
+            self.assertEqual(translit.normalize(text), key, text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,145 @@
+{
+ "_info": "Převod písmen pro hledání (F-0713). Stejné pravidlo v datech (scripts/translit.py) a v aplikacích (kopie iOS Assets Translit, Android assets/translit.json): malá písmena → rozložit a odstranit diakritiku (NFKD) → písmena podle letters → vše mimo a–z a 0–9 je mezera. letters: klíč = malé písmeno bez diakritiky (й, ё, ί se nejdřív rozloží), hodnota = latinka. Azbuka po srbsku (ш→s jako š→s), řečtina zjednodušeně podle ISO 843. tests = kontrolní případy pro všechna tři místa.",
+ "letters": {
+  "ł": "l",
+  "ß": "ss",
+  "đ": "d",
+  "ø": "o",
+  "æ": "ae",
+  "œ": "oe",
+  "ı": "i",
+  "þ": "th",
+  "ð": "d",
+  "ħ": "h",
+  "ŧ": "t",
+  "ŋ": "n",
+  "а": "a",
+  "б": "b",
+  "в": "v",
+  "г": "g",
+  "ґ": "g",
+  "д": "d",
+  "ђ": "d",
+  "е": "e",
+  "є": "je",
+  "ж": "z",
+  "з": "z",
+  "ѕ": "dz",
+  "и": "i",
+  "і": "i",
+  "ј": "j",
+  "к": "k",
+  "л": "l",
+  "љ": "lj",
+  "м": "m",
+  "н": "n",
+  "њ": "nj",
+  "о": "o",
+  "п": "p",
+  "р": "r",
+  "с": "s",
+  "т": "t",
+  "ћ": "c",
+  "у": "u",
+  "ф": "f",
+  "х": "h",
+  "ц": "c",
+  "ч": "c",
+  "џ": "dz",
+  "ш": "s",
+  "щ": "st",
+  "ъ": "",
+  "ы": "y",
+  "ь": "",
+  "э": "e",
+  "ю": "ju",
+  "я": "ja",
+  "α": "a",
+  "β": "v",
+  "γ": "g",
+  "δ": "d",
+  "ε": "e",
+  "ζ": "z",
+  "η": "i",
+  "θ": "th",
+  "ι": "i",
+  "κ": "k",
+  "λ": "l",
+  "μ": "m",
+  "ν": "n",
+  "ξ": "x",
+  "ο": "o",
+  "π": "p",
+  "ρ": "r",
+  "σ": "s",
+  "ς": "s",
+  "τ": "t",
+  "υ": "y",
+  "φ": "f",
+  "χ": "ch",
+  "ψ": "ps",
+  "ω": "o"
+ },
+ "tests": [
+  [
+   "Łódź",
+   "lodz"
+  ],
+  [
+   "Đakovo",
+   "dakovo"
+  ],
+  [
+   "Gießen",
+   "giessen"
+  ],
+  [
+   "Београд",
+   "beograd"
+  ],
+  [
+   "Θεσσαλονίκη",
+   "thessaloniki"
+  ],
+  [
+   "Ærøskøbing",
+   "aeroskobing"
+  ],
+  [
+   "Kırşehir",
+   "kirsehir"
+  ],
+  [
+   "Šternberk",
+   "sternberk"
+  ],
+  [
+   "Brno-Líšeň",
+   "brno lisen"
+  ],
+  [
+   "Niš / Ниш",
+   "nis nis"
+  ],
+  [
+   "Шумен",
+   "sumen"
+  ],
+  [
+   "Скопје",
+   "skopje"
+  ],
+  [
+   "Љубљана",
+   "ljubljana"
+  ],
+  [
+   "Ελλάδα 2",
+   "ellada 2"
+  ],
+  [
+   "IKEA",
+   "ikea"
+  ]
+ ]
+}
