@@ -263,9 +263,9 @@ jobs:
           rclone copy site/v1 "r2:$R2_BUCKET/zkouska-d3/v1" --fast-list --transfers 64 --checkers 64 --retries 1 \
             --max-duration 5m --cutoff-mode soft --stats 1m --stats-one-line --stats-log-level NOTICE || true
           secs=$((SECONDS - start))
-          count=$(rclone size "r2:$R2_BUCKET/zkouska-d3" --fast-list --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["count"])')
+          count=$( (rclone size "r2:$R2_BUCKET/zkouska-d3" --fast-list --json || echo '{"count": 0}') | python3 -c 'import json, sys; print(json.load(sys.stdin)["count"])')
           rclone purge "r2:$R2_BUCKET/zkouska-d3" || echo "::warning::Složku zkouska-d3 na R2 se nepodařilo smazat."
-          python3 -c "c, s, t = $count, max($secs, 1), int(open('total.txt').read()); r = c / s; print(f'::notice title=Zkouška R2 – rychlost::{c} souborů za {s} s = {r:.0f} souborů/s; plné nahrání {t} souborů ≈ {t / max(r, 0.01) / 60:.0f} min')"
+          python3 -c "c, s, t = $count, max($secs, 1), int(open('total.txt').read()); r = c / s; print(f'::notice title=Zkouška R2 – rychlost::{c} souborů za {s} s = {r:.0f} souborů/s; plné nahrání {t} souborů ≈ {t / r / 60:.0f} min' if c else '::warning title=Zkouška R2 – rychlost::Měření nic nenahrálo (chyba spojení nebo klíče R2) – podrobnosti v logu.')"
 
   upozorneni:
     # Z-027 (4): když některá úloha spadne, je zrušená nebo překročí čas, přijde issue → e-mail (krok s problems.md
