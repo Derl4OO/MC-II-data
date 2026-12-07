@@ -10,7 +10,7 @@ Data pro aplikaci **MotoCesta** (Evropa, země v `config/countries.json`), sesta
 
 Soubory jsou na GitHub Pages: https://derl4oo.github.io/MC-II-data/v1/ – aplikace je stahuje odtud a veřejný Overpass používá jen jako zálohu.
 
-Sestavení: `.github/workflows/data.yml` – každý týden celá Evropa po zemích (`scripts/region.py`), spojení `scripts/merge.py`; úplná data do Cloudflare R2, zkrácená kopie na GitHub Pages. Ruční spuštění: Actions → Data MotoCesta → Run workflow (volba „jen zkouška“ nic nenasadí).
+Sestavení: `.github/workflows/data.yml` – každý týden celá Evropa po zemích (`scripts/region.py`), spojení `scripts/merge.py`; úplná data do Cloudflare R2 (jen změněné soubory, `Tools/R2-postup.md`), zkrácená kopie na GitHub Pages. Ruční spuštění: Actions → Data MotoCesta → Run workflow (volba „jen zkouška“ nic nenasadí).
 
 ## Licence dat
 © přispěvatelé OpenStreetMap. Data jsou dostupná pod licencí [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/); odvozená databáze v tomto repozitáři je zveřejněná pod stejnou licencí. https://www.openstreetmap.org/copyright

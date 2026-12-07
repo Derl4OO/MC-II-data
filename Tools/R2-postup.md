@@ -30,3 +30,10 @@ V repozitáři MC-II-data na github.com → **Settings** → **Secrets and varia
 
 Hotovo. Workflow „Data MotoCesta (Evropa)“ pak sám nahraje celá data do R2 a GitHub Pages dostane zkrácenou kopii pro dnešní aplikace.
 Hotovo 3. 11. 2026: veřejná adresa https://pub-15c918f368aa43dc85e3ec15c72e311c.r2.dev (data v /v1/). Napiš mi jen „R2 hotovo“ a veřejnou adresu z kroku 2 – přepnu na ni styl mapy a aplikace (přes vzdálený config.json).
+
+## Jak nahrávání funguje (D3, prosinec 2026)
+- Workflow „Data MotoCesta (Evropa)“ sestaví data (úloha `site`), **hned nasadí GitHub Pages** (`deploy`) a teprve potom nahrává do R2 ve vlastní úloze `r2` (limit 6 h). Když R2 nestihne čas nebo spadne, Pages jsou už venku.
+- Nahrávají se **jen soubory se změněným obsahem** (rclone `--checksum`: MD5 souboru proti ETag na R2). Soubory nad 8 MB se nahrají vždy. `meta.json` a `config.json` až nakonec.
+- **Mazání** starých souborů jen tehdy, když jsou v datech všechny země (jinak se nic nesmaže, F-0507), a až po úspěšném nahrání všeho.
+- **Nedoběhlo to?** Přijde issue „Data MotoCesta – běh nedoběhl“ (e-mail). Další běh naváže, co už na R2 je, přeskočí. Nebo v běhu na GitHubu → **Re-run failed jobs** (spustí znovu jen `r2`, do 2 dnů od běhu).
+- **Zkouška** (Run workflow se „zkouška“): na R2 nic nezmění. V poznámkách běhu ukáže, kolik souborů by se nahrálo a smazalo, a změří rychlost (5 minut do složky `zkouska-d3/`, která se pak smaže).

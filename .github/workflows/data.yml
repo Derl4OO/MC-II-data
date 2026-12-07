@@ -87,10 +87,13 @@ jobs:
     if: ${{ !cancelled() && needs.setup.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    outputs:
+      # Z-027 (3): R2 runs in its own job (r2), GitHub Pages do not wait for it.
+      r2: ${{ steps.r2.outputs.r2 }}
+      complete: ${{ steps.complete.outputs.complete }}
     env:
       # Cloudflare R2 (see Tools/R2-postup.md); without these secrets everything goes only to GitHub Pages.
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
-      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -106,9 +109,9 @@ jobs:
           missing=$(python3 -c 'import json,os; print(" ".join(c["id"] for c in json.load(open("config/countries.json"))["countries"] if not os.path.isdir("parts/" + c["id"])))')
           if [ -n "$missing" ]; then
             echo "::warning::Chybí země: $missing – na R2 se nic nesmaže."
-            echo "delete=" >> "$GITHUB_OUTPUT"
+            echo "complete=false" >> "$GITHUB_OUTPUT"
           else
-            echo "delete=--delete" >> "$GITHUB_OUTPUT"
+            echo "complete=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Minulé adresy RÚIAN
         uses: actions/cache/restore@v4
@@ -125,16 +128,6 @@ jobs:
         with:
           path: ruian-prev
           key: ruian-${{ github.run_id }}
-      - name: Nahrání všech dat do Cloudflare R2
-        if: ${{ env.R2_BUCKET != '' && !inputs.zkouska }}
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-        run: |
-          # F-0506: bez --size-only. Dlaždice se změněným limitem mívá stejnou velikost; čerstvě sestavené
-          # soubory jsou novější než na R2, takže se nahraje vše změněné (nahrávání do R2 je zdarma).
-          aws s3 sync site/v1 "s3://$R2_BUCKET/v1" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" ${{ steps.complete.outputs.delete }} --only-show-errors
       - name: Upozornění na problém (GitHub issue → e-mail)
         if: ${{ !cancelled() && hashFiles('problems.md') != '' && !inputs.zkouska }}
         env:
@@ -160,8 +153,27 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: pages
+      - name: Data pro R2 jako jeden soubor (úloha r2)
+        id: r2
+        if: ${{ env.R2_BUCKET != '' }}
+        # Z-027 (3): až po artefaktu pro Pages a bez vlivu na něj – když se tohle nepovede, Pages se nasadí
+        # a úloha r2 neproběhne (upozornění pošle úloha upozorneni). parts/ a work/ už nejsou potřeba (místo na disku).
+        continue-on-error: true
+        run: |
+          rm -rf parts work
+          tar -cf site.tar -C site v1
+          echo "r2=true" >> "$GITHUB_OUTPUT"
+      - if: ${{ steps.r2.outputs.r2 == 'true' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site.tar
+          compression-level: 0
+          retention-days: 2
 
   deploy:
+    # Z-027 (3): GitHub Pages hned po sestavení, nezávisle na nahrání do R2.
     needs: site
     if: ${{ !inputs.zkouska }}
     runs-on: ubuntu-latest
@@ -171,3 +183,126 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  r2:
+    # Z-027 (3): nahrání do Cloudflare R2 ve vlastní úloze – když selže nebo nestihne čas, Pages už jsou nasazené.
+    needs: site
+    # Při zkoušce jen čte a měří (krok „Zkouška R2“), ostrá data na R2 nemění.
+    if: ${{ needs.site.outputs.r2 == 'true' }}
+    runs-on: ubuntu-latest
+    # Z-027 (2): nejvyšší limit úlohy na GitHubu (6 h). Co se nestihne, nahraje příští běh (co už na R2 je, přeskočí);
+    # dokud je artefakt site uložený (2 dny), jde v Actions spustit znovu jen tahle úloha („Re-run failed jobs“).
+    timeout-minutes: 360
+    env:
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      # rclone (remote "r2:") z existujících secrets, nic nového se nezakládá.
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+      # F-0507: chybí-li některá země, jen copy (nikdy nemaže), jinak sync (maže až po úspěšném nahrání všeho
+      # a při jakékoli chybě mazání vynechá).
+      R2_MODE: ${{ needs.site.outputs.complete == 'true' && 'sync' || 'copy' }}
+    steps:
+      - name: Nástroje (rclone)
+        run: sudo apt-get update && sudo apt-get install -y rclone && rclone version
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+      - name: Rozbalení dat
+        run: mkdir -p site && tar -xf site.tar -C site && rm site.tar
+      - name: Nahrání změněných dat do Cloudflare R2
+        if: ${{ !inputs.zkouska }}
+        run: |
+          # F-0691 / Z-027 (1): jen soubory se změněným obsahem – MD5 souboru proti ETag na R2 (u souborů
+          # nahraných najednou je ETag = MD5), datum se neporovnává. F-0506: změněná dlaždice stejné velikosti
+          # má jiný MD5, takže se nahraje.
+          set -o pipefail  # chyba rclone ukončí krok i přes filtr výpisu
+          # Z-027 (2): 64 souborů najednou (dřív 10; zdržuje čekání na síť, ne objem), opakování při chybách R2.
+          common=(--checksum --fast-list --transfers 64 --checkers 64 --retries 5 --low-level-retries 20
+                  --stats 5m --stats-one-line --stats-log-level NOTICE -v)
+          r2() { rclone "$@" "${common[@]}" 2>&1 | tee -a r2.log | { grep --line-buffered -v -E ': (Copied|Deleted)' || true; }; }
+          # Soubory nad 8 MB dřív nahrál aws po částech: jejich ETag není MD5 a rclone by je porovnal jen
+          # podle velikosti (F-0506) – proto vždy. Je jich jen pár a rclone je nahraje vcelku (pak mají MD5).
+          r2 copy site/v1 "r2:$R2_BUCKET/v1" --min-size 8M --ignore-times
+          # Z-027 (2): nejdřív data, meta.json a config.json až nakonec – přerušené nahrání tak neohlásí data,
+          # která na R2 ještě nejsou (6. 12. byl nový meta.json na R2 bez silnic a míst).
+          r2 copy site/v1 "r2:$R2_BUCKET/v1" --exclude "/meta.json" --exclude "/config.json"
+          r2 "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1"
+          copied=$(grep -c ': Copied' r2.log || true)
+          deleted=$(grep -c ': Deleted' r2.log || true)
+          echo "::notice title=R2::Nahráno $copied změněných souborů, smazáno $deleted ($R2_MODE), $((SECONDS / 60)) min"
+      - name: Zkouška R2 (jen čtení + měření rychlosti mimo ostrá data)
+        if: ${{ inputs.zkouska }}
+        # Rozdíl (a) dosud do ~20 min, vzorek (b) do 5,5 min, úklid do 10,5 min.
+        timeout-minutes: 45
+        run: |
+          set -o pipefail
+          echo "::group::Rozdíl (dry-run)"; t0=$SECONDS
+          # (a) Co by ostrý běh udělal: --dry-run jen čte bucket, nic nezapíše ani nesmaže.
+          rclone "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1" --dry-run --checksum --fast-list --checkers 64 2>&1 \
+            | tee dry.log | { grep -v -E 'Skipped (copy|delete) as --dry-run' || true; }
+          python3 - <<'PY'
+          import collections, os, re
+          up, gone = [], []
+          for line in open("dry.log", encoding="utf-8", errors="replace"):
+              m = re.search(r"NOTICE: (.+): Skipped (copy|delete) as --dry-run", line)
+              if m:
+                  (up if m.group(2) == "copy" else gone).append(m.group(1))
+          mb = sum(os.path.getsize(os.path.join("site/v1", p)) for p in up) / 1e6
+          total = sum(len(f) for _, _, f in os.walk("site/v1"))
+          big = sum(1 for d, _, f in os.walk("site/v1") for n in f if os.path.getsize(os.path.join(d, n)) >= 8 << 20)
+          where = collections.Counter("/".join(p.split("/")[:2]) if p.count("/") > 1 else p.split("/")[0] for p in gone)
+          print(f"::notice title=Zkouška R2 – rozdíl::Ostrý běh ({os.environ['R2_MODE']}) by nahrál {len(up)} z {total} souborů "
+                f"({mb:.0f} MB) + {big} souborů nad 8 MB vždy, smazal by {len(gone)}")
+          if gone:  # F-0507: tady se pozná, kdyby mazání bralo celou zemi
+              print("::notice title=Zkouška R2 – mazání podle složek::" + ", ".join(f"{k} {v}" for k, v in where.most_common(15)))
+          open("total.txt", "w").write(str(total))
+          PY
+          echo "::endgroup::"; echo "::notice title=Zkouška R2 – čas rozdílu::$(( (SECONDS - t0) / 60 )) min"
+          # (b) Rychlost na náhodném vzorku 3000 souborů do zkouska-d3/ (aplikace ji nečtou), pak smazat.
+          # Zkouška 7. 12. (run 47867674881): 5 min nahrávání vytvořilo tolik souborů, že úklid nestihl limit kroku.
+          # Proto malý vzorek a každý příkaz s vlastním limitem; úklid smaže i zbytek předchozích zkoušek.
+          find site/v1 -type f -printf '%P\n' | shuf -n 3000 --random-source=<(yes) > sample.txt
+          start=$SECONDS
+          timeout --signal=INT --kill-after=30s 5m rclone copy site/v1 "r2:$R2_BUCKET/zkouska-d3/v1" --files-from-raw sample.txt \
+            --no-traverse --transfers 64 --checkers 64 --retries 1 --stats 1m --stats-one-line --stats-log-level NOTICE \
+            -v --log-file sample.log || true
+          secs=$((SECONDS - start))
+          # Počítá jen soubory nahrané teď (ne zbytek dřívějších zkoušek ve zkouska-d3/).
+          count=$(grep -c ': Copied' sample.log 2>/dev/null || true); count=${count:-0}
+          timeout --signal=INT --kill-after=30s 10m rclone delete "r2:$R2_BUCKET/zkouska-d3" --fast-list --checkers 64 --rmdirs \
+            || echo "::warning::Složku zkouska-d3 na R2 se nepodařilo celou smazat (aplikace ji nečtou, příští zkouška ji dočistí)."
+          python3 -c "c, s, t = $count, max($secs, 1), int(open('total.txt').read()); r = c / s; print(f'::notice title=Zkouška R2 – rychlost::{c} souborů za {s} s = {r:.0f} souborů/s; plné nahrání {t} souborů ≈ {t / r / 60:.0f} min' if c else '::warning title=Zkouška R2 – rychlost::Měření nic nenahrálo (chyba spojení nebo klíče R2) – podrobnosti v logu.')"
+
+  upozorneni:
+    # Z-027 (4): když některá úloha spadne, je zrušená nebo překročí čas, přijde issue → e-mail (krok s problems.md
+    # v úloze site se při zrušení nespustí). Při zkoušce ne.
+    needs: [setup, country, site, deploy, r2]
+    if: ${{ always() && !inputs.zkouska && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Upozornění – běh nedoběhl (GitHub issue → e-mail)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: |
+            - příprava (setup): ${{ needs.setup.result }}
+            - země (country): ${{ needs.country.result }}
+            - spojení a sestavení (site): ${{ needs.site.result }}
+            - GitHub Pages (deploy): ${{ needs.deploy.result }}
+            - Cloudflare R2 (r2): ${{ needs.r2.result }}
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            echo "Běh dat MotoCesty $(date -u +'%d. %m. %Y') nedoběhl celý (spadl, byl zrušen nebo překročil čas)."
+            echo
+            echo "Výsledek úloh (success = v pořádku, failure = spadla, cancelled = zrušena / překročen čas, skipped = neběžela):"
+            echo
+            echo "$RESULTS"
+            echo "Běh: $url"
+            echo
+            echo "Když nedoběhla jen úloha r2: GitHub Pages jsou nasazené, R2 dohraje příští běh (nebo v běhu „Re-run failed jobs“). Napiš to Claudovi."
+          } > body.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Data MotoCesta – běh nedoběhl" --body-file body.md
