@@ -232,3 +232,33 @@ jobs:
           copied=$(grep -c ': Copied' r2.log || true)
           deleted=$(grep -c ': Deleted' r2.log || true)
           echo "::notice title=R2::Nahráno $copied změněných souborů, smazáno $deleted ($R2_MODE), $((SECONDS / 60)) min"
+
+  upozorneni:
+    # Z-027 (4): když některá úloha spadne, je zrušená nebo překročí čas, přijde issue → e-mail (krok s problems.md
+    # v úloze site se při zrušení nespustí). Při zkoušce ne.
+    needs: [setup, country, site, deploy, r2]
+    if: ${{ always() && !inputs.zkouska && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Upozornění – běh nedoběhl (GitHub issue → e-mail)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: |
+            - příprava (setup): ${{ needs.setup.result }}
+            - země (country): ${{ needs.country.result }}
+            - spojení a sestavení (site): ${{ needs.site.result }}
+            - GitHub Pages (deploy): ${{ needs.deploy.result }}
+            - Cloudflare R2 (r2): ${{ needs.r2.result }}
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            echo "Běh dat MotoCesty $(date -u +'%d. %m. %Y') nedoběhl celý (spadl, byl zrušen nebo překročil čas)."
+            echo
+            echo "Výsledek úloh (success = v pořádku, failure = spadla, cancelled = zrušena / překročen čas, skipped = neběžela):"
+            echo
+            echo "$RESULTS"
+            echo "Běh: $url"
+            echo
+            echo "Když nedoběhla jen úloha r2: GitHub Pages jsou nasazené, R2 dohraje příští běh (nebo v běhu „Re-run failed jobs“). Napiš to Claudovi."
+          } > body.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Data MotoCesta – běh nedoběhl" --body-file body.md
