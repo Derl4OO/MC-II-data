@@ -192,20 +192,36 @@ jobs:
     timeout-minutes: 180
     env:
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
-      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      # rclone (remote "r2:") z existujících secrets, nic nového se nezakládá.
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+      # F-0507: chybí-li některá země, jen copy (nikdy nemaže), jinak sync (maže až po úspěšném nahrání všeho
+      # a při jakékoli chybě mazání vynechá).
+      R2_MODE: ${{ needs.site.outputs.complete == 'true' && 'sync' || 'copy' }}
     steps:
+      - name: Nástroje (rclone)
+        run: sudo apt-get update && sudo apt-get install -y rclone && rclone version
       - uses: actions/download-artifact@v4
         with:
           name: site
       - name: Rozbalení dat
         run: mkdir -p site && tar -xf site.tar -C site && rm site.tar
-      - name: Nahrání všech dat do Cloudflare R2
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
+      - name: Nahrání změněných dat do Cloudflare R2
         run: |
-          # F-0506: bez --size-only. Dlaždice se změněným limitem mívá stejnou velikost; čerstvě sestavené
-          # soubory jsou novější než na R2, takže se nahraje vše změněné (nahrávání do R2 je zdarma).
-          # F-0507: chybí-li některá země, bez --delete (země zůstane z minula).
-          aws s3 sync site/v1 "s3://$R2_BUCKET/v1" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" ${{ needs.site.outputs.complete == 'true' && '--delete' || '' }} --only-show-errors
+          # F-0691 / Z-027 (1): jen soubory se změněným obsahem – MD5 souboru proti ETag na R2 (u souborů
+          # nahraných najednou je ETag = MD5), datum se neporovnává. F-0506: změněná dlaždice stejné velikosti
+          # má jiný MD5, takže se nahraje.
+          set -o pipefail  # chyba rclone ukončí krok i přes filtr výpisu
+          common=(--checksum --fast-list -v)
+          r2() { rclone "$@" "${common[@]}" 2>&1 | tee -a r2.log | { grep --line-buffered -v -E ': (Copied|Deleted)' || true; }; }
+          # Soubory nad 8 MB dřív nahrál aws po částech: jejich ETag není MD5 a rclone by je porovnal jen
+          # podle velikosti (F-0506) – proto vždy. Je jich jen pár a rclone je nahraje vcelku (pak mají MD5).
+          r2 copy site/v1 "r2:$R2_BUCKET/v1" --min-size 8M --ignore-times
+          r2 "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1"
+          copied=$(grep -c ': Copied' r2.log || true)
+          deleted=$(grep -c ': Deleted' r2.log || true)
+          echo "::notice title=R2::Nahráno $copied změněných souborů, smazáno $deleted ($R2_MODE), $((SECONDS / 60)) min"
