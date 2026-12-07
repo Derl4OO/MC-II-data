@@ -189,7 +189,9 @@ jobs:
     needs: site
     if: ${{ needs.site.outputs.r2 == 'true' && !inputs.zkouska }}
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # Z-027 (2): nejvyšší limit úlohy na GitHubu (6 h). Co se nestihne, nahraje příští běh (co už na R2 je, přeskočí);
+    # dokud je artefakt site uložený (2 dny), jde v Actions spustit znovu jen tahle úloha („Re-run failed jobs“).
+    timeout-minutes: 360
     env:
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
       # rclone (remote "r2:") z existujících secrets, nic nového se nezakládá.
@@ -216,11 +218,16 @@ jobs:
           # nahraných najednou je ETag = MD5), datum se neporovnává. F-0506: změněná dlaždice stejné velikosti
           # má jiný MD5, takže se nahraje.
           set -o pipefail  # chyba rclone ukončí krok i přes filtr výpisu
-          common=(--checksum --fast-list -v)
+          # Z-027 (2): 64 souborů najednou (dřív 10; zdržuje čekání na síť, ne objem), opakování při chybách R2.
+          common=(--checksum --fast-list --transfers 64 --checkers 64 --retries 5 --low-level-retries 20
+                  --stats 5m --stats-one-line --stats-log-level NOTICE -v)
           r2() { rclone "$@" "${common[@]}" 2>&1 | tee -a r2.log | { grep --line-buffered -v -E ': (Copied|Deleted)' || true; }; }
           # Soubory nad 8 MB dřív nahrál aws po částech: jejich ETag není MD5 a rclone by je porovnal jen
           # podle velikosti (F-0506) – proto vždy. Je jich jen pár a rclone je nahraje vcelku (pak mají MD5).
           r2 copy site/v1 "r2:$R2_BUCKET/v1" --min-size 8M --ignore-times
+          # Z-027 (2): nejdřív data, meta.json a config.json až nakonec – přerušené nahrání tak neohlásí data,
+          # která na R2 ještě nejsou (6. 12. byl nový meta.json na R2 bez silnic a míst).
+          r2 copy site/v1 "r2:$R2_BUCKET/v1" --exclude "/meta.json" --exclude "/config.json"
           r2 "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1"
           copied=$(grep -c ': Copied' r2.log || true)
           deleted=$(grep -c ': Deleted' r2.log || true)
