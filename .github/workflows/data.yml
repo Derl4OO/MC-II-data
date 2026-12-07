@@ -187,7 +187,8 @@ jobs:
   r2:
     # Z-027 (3): nahrání do Cloudflare R2 ve vlastní úloze – když selže nebo nestihne čas, Pages už jsou nasazené.
     needs: site
-    if: ${{ needs.site.outputs.r2 == 'true' && !inputs.zkouska }}
+    # Při zkoušce jen čte a měří (krok „Zkouška R2“), ostrá data na R2 nemění.
+    if: ${{ needs.site.outputs.r2 == 'true' }}
     runs-on: ubuntu-latest
     # Z-027 (2): nejvyšší limit úlohy na GitHubu (6 h). Co se nestihne, nahraje příští běh (co už na R2 je, přeskočí);
     # dokud je artefakt site uložený (2 dny), jde v Actions spustit znovu jen tahle úloha („Re-run failed jobs“).
@@ -213,6 +214,7 @@ jobs:
       - name: Rozbalení dat
         run: mkdir -p site && tar -xf site.tar -C site && rm site.tar
       - name: Nahrání změněných dat do Cloudflare R2
+        if: ${{ !inputs.zkouska }}
         run: |
           # F-0691 / Z-027 (1): jen soubory se změněným obsahem – MD5 souboru proti ETag na R2 (u souborů
           # nahraných najednou je ETag = MD5), datum se neporovnává. F-0506: změněná dlaždice stejné velikosti
@@ -232,6 +234,38 @@ jobs:
           copied=$(grep -c ': Copied' r2.log || true)
           deleted=$(grep -c ': Deleted' r2.log || true)
           echo "::notice title=R2::Nahráno $copied změněných souborů, smazáno $deleted ($R2_MODE), $((SECONDS / 60)) min"
+      - name: Zkouška R2 (jen čtení + měření rychlosti mimo ostrá data)
+        if: ${{ inputs.zkouska }}
+        run: |
+          set -o pipefail
+          # (a) Co by ostrý běh udělal: --dry-run jen čte bucket, nic nezapíše ani nesmaže.
+          rclone "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1" --dry-run --checksum --fast-list --checkers 64 2>&1 \
+            | tee dry.log | { grep -v -E 'Skipped (copy|delete) as --dry-run' || true; }
+          python3 - <<'PY'
+          import collections, os, re
+          up, gone = [], []
+          for line in open("dry.log", encoding="utf-8", errors="replace"):
+              m = re.search(r"NOTICE: (.+): Skipped (copy|delete) as --dry-run", line)
+              if m:
+                  (up if m.group(2) == "copy" else gone).append(m.group(1))
+          mb = sum(os.path.getsize(os.path.join("site/v1", p)) for p in up) / 1e6
+          total = sum(len(f) for _, _, f in os.walk("site/v1"))
+          big = sum(1 for d, _, f in os.walk("site/v1") for n in f if os.path.getsize(os.path.join(d, n)) >= 8 << 20)
+          where = collections.Counter("/".join(p.split("/")[:2]) if p.count("/") > 1 else p.split("/")[0] for p in gone)
+          print(f"::notice title=Zkouška R2 – rozdíl::Ostrý běh ({os.environ['R2_MODE']}) by nahrál {len(up)} z {total} souborů "
+                f"({mb:.0f} MB) + {big} souborů nad 8 MB vždy, smazal by {len(gone)}")
+          if gone:  # F-0507: tady se pozná, kdyby mazání bralo celou zemi
+              print("::notice title=Zkouška R2 – mazání podle složek::" + ", ".join(f"{k} {v}" for k, v in where.most_common(15)))
+          open("total.txt", "w").write(str(total))
+          PY
+          # (b) Rychlost: 5 minut skutečného nahrávání (64 spojení) do zkouska-d3/ (aplikace ji nečtou), pak smazat.
+          start=$SECONDS
+          rclone copy site/v1 "r2:$R2_BUCKET/zkouska-d3/v1" --fast-list --transfers 64 --checkers 64 --retries 1 \
+            --max-duration 5m --cutoff-mode soft --stats 1m --stats-one-line --stats-log-level NOTICE || true
+          secs=$((SECONDS - start))
+          count=$(rclone size "r2:$R2_BUCKET/zkouska-d3" --fast-list --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["count"])')
+          rclone purge "r2:$R2_BUCKET/zkouska-d3" || echo "::warning::Složku zkouska-d3 na R2 se nepodařilo smazat."
+          python3 -c "c, s, t = $count, max($secs, 1), int(open('total.txt').read()); r = c / s; print(f'::notice title=Zkouška R2 – rychlost::{c} souborů za {s} s = {r:.0f} souborů/s; plné nahrání {t} souborů ≈ {t / max(r, 0.01) / 60:.0f} min')"
 
   upozorneni:
     # Z-027 (4): když některá úloha spadne, je zrušená nebo překročí čas, přijde issue → e-mail (krok s problems.md
