@@ -87,10 +87,13 @@ jobs:
     if: ${{ !cancelled() && needs.setup.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    outputs:
+      # Z-027 (3): R2 runs in its own job (r2), GitHub Pages do not wait for it.
+      r2: ${{ steps.r2.outputs.r2 }}
+      complete: ${{ steps.complete.outputs.complete }}
     env:
       # Cloudflare R2 (see Tools/R2-postup.md); without these secrets everything goes only to GitHub Pages.
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
-      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -106,9 +109,9 @@ jobs:
           missing=$(python3 -c 'import json,os; print(" ".join(c["id"] for c in json.load(open("config/countries.json"))["countries"] if not os.path.isdir("parts/" + c["id"])))')
           if [ -n "$missing" ]; then
             echo "::warning::Chybí země: $missing – na R2 se nic nesmaže."
-            echo "delete=" >> "$GITHUB_OUTPUT"
+            echo "complete=false" >> "$GITHUB_OUTPUT"
           else
-            echo "delete=--delete" >> "$GITHUB_OUTPUT"
+            echo "complete=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Minulé adresy RÚIAN
         uses: actions/cache/restore@v4
@@ -125,16 +128,6 @@ jobs:
         with:
           path: ruian-prev
           key: ruian-${{ github.run_id }}
-      - name: Nahrání všech dat do Cloudflare R2
-        if: ${{ env.R2_BUCKET != '' && !inputs.zkouska }}
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-        run: |
-          # F-0506: bez --size-only. Dlaždice se změněným limitem mívá stejnou velikost; čerstvě sestavené
-          # soubory jsou novější než na R2, takže se nahraje vše změněné (nahrávání do R2 je zdarma).
-          aws s3 sync site/v1 "s3://$R2_BUCKET/v1" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" ${{ steps.complete.outputs.delete }} --only-show-errors
       - name: Upozornění na problém (GitHub issue → e-mail)
         if: ${{ !cancelled() && hashFiles('problems.md') != '' && !inputs.zkouska }}
         env:
@@ -160,8 +153,27 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: pages
+      - name: Data pro R2 jako jeden soubor (úloha r2)
+        id: r2
+        if: ${{ env.R2_BUCKET != '' }}
+        # Z-027 (3): až po artefaktu pro Pages a bez vlivu na něj – když se tohle nepovede, Pages se nasadí
+        # a úloha r2 neproběhne (upozornění pošle úloha upozorneni). parts/ a work/ už nejsou potřeba (místo na disku).
+        continue-on-error: true
+        run: |
+          rm -rf parts work
+          tar -cf site.tar -C site v1
+          echo "r2=true" >> "$GITHUB_OUTPUT"
+      - if: ${{ steps.r2.outputs.r2 == 'true' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site.tar
+          compression-level: 0
+          retention-days: 2
 
   deploy:
+    # Z-027 (3): GitHub Pages hned po sestavení, nezávisle na nahrání do R2.
     needs: site
     if: ${{ !inputs.zkouska }}
     runs-on: ubuntu-latest
@@ -171,3 +183,29 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  r2:
+    # Z-027 (3): nahrání do Cloudflare R2 ve vlastní úloze – když selže nebo nestihne čas, Pages už jsou nasazené.
+    needs: site
+    if: ${{ needs.site.outputs.r2 == 'true' && !inputs.zkouska }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+      - name: Rozbalení dat
+        run: mkdir -p site && tar -xf site.tar -C site && rm site.tar
+      - name: Nahrání všech dat do Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          # F-0506: bez --size-only. Dlaždice se změněným limitem mívá stejnou velikost; čerstvě sestavené
+          # soubory jsou novější než na R2, takže se nahraje vše změněné (nahrávání do R2 je zdarma).
+          # F-0507: chybí-li některá země, bez --delete (země zůstane z minula).
+          aws s3 sync site/v1 "s3://$R2_BUCKET/v1" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" ${{ needs.site.outputs.complete == 'true' && '--delete' || '' }} --only-show-errors
