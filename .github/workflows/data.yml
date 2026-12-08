@@ -71,7 +71,9 @@ jobs:
             rm -rf accepted/${{ matrix.country.id }} && mkdir -p accepted && cp -r out/${{ matrix.country.id }} accepted/
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.accepted.outputs.ok == 'true'
+      # Zálohy jen z main: běhy na jiných větvích (zkoušky) zálohy z main číst umějí, ale jejich vlastní zálohy main
+      # použít nemůže a zabíraly by úložiště (10 GB) – 8. 12. tak vytlačily zálohu CZ, CH a LU a ostrý běh neprošel.
+      - if: steps.accepted.outputs.ok == 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: accepted/${{ matrix.country.id }}
@@ -123,7 +125,8 @@ jobs:
         run: python3 scripts/merge.py parts work site pages
       - name: Adresy RÚIAN pro příště
         # F-0520: když RÚIAN příště selže, převezmou se tyto.
-        if: ${{ hashFiles('ruian-prev/FRESH') != '' }}
+        # Jen z main (viz zálohy zemí).
+        if: ${{ hashFiles('ruian-prev/FRESH') != '' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v4
         with:
           path: ruian-prev
