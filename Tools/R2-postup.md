@@ -36,4 +36,5 @@ Hotovo 3. 11. 2026: veřejná adresa https://pub-15c918f368aa43dc85e3ec15c72e311
 - Nahrávají se **jen soubory se změněným obsahem** (rclone `--checksum`: MD5 souboru proti ETag na R2). Soubory nad 8 MB se nahrají vždy. `meta.json` a `config.json` až nakonec.
 - **Mazání** starých souborů jen tehdy, když jsou v datech všechny země (jinak se nic nesmaže, F-0507), a až po úspěšném nahrání všeho.
 - **Nedoběhlo to?** Přijde issue „Data MotoCesta – běh nedoběhl“ (e-mail). Další běh naváže, co už na R2 je, přeskočí. Nebo v běhu na GitHubu → **Re-run failed jobs** (spustí znovu jen `r2`, do 2 dnů od běhu).
-- **Zkouška** (Run workflow se „zkouška“): na R2 nic nezmění. V poznámkách běhu ukáže, kolik souborů by se nahrálo a smazalo, a změří rychlost (5 minut do složky `zkouska-d3/`, která se pak smaže).
+- **Zkouška** (Run workflow se „zkouška“): na R2 nic nezmění. V poznámkách běhu ukáže, kolik souborů by se nahrálo a smazalo. Rychlost se neměří (ukáže ji ostrý běh: „Nahráno N změněných souborů, … min“).
+- **Složka `zkouska-d3/`** na R2 je zbytek starších zkoušek (aplikace ji nečtou). Smazat ji jde v Cloudflare: bucket `motocesta-data` → Settings → **Object lifecycle rules** → Add rule, předpona `zkouska-d3/`, smazat po 1 dni.

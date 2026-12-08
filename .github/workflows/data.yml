@@ -190,7 +190,7 @@ jobs:
   r2:
     # Z-027 (3): nahrání do Cloudflare R2 ve vlastní úloze – když selže nebo nestihne čas, Pages už jsou nasazené.
     needs: site
-    # Při zkoušce jen čte a měří (krok „Zkouška R2“), ostrá data na R2 nemění.
+    # Při zkoušce jen čte (krok „Zkouška R2“), ostrá data na R2 nemění.
     if: ${{ needs.site.outputs.r2 == 'true' }}
     runs-on: ubuntu-latest
     # Z-027 (2): nejvyšší limit úlohy na GitHubu (6 h). Co se nestihne, nahraje příští běh (co už na R2 je, přeskočí);
@@ -237,14 +237,12 @@ jobs:
           copied=$(grep -c ': Copied' r2.log || true)
           deleted=$(grep -c ': Deleted' r2.log || true)
           echo "::notice title=R2::Nahráno $copied změněných souborů, smazáno $deleted ($R2_MODE), $((SECONDS / 60)) min"
-      - name: Zkouška R2 (jen čtení + měření rychlosti mimo ostrá data)
+      - name: Zkouška R2 (jen čtení)
         if: ${{ inputs.zkouska }}
-        # Rozdíl (a) dosud do ~20 min, vzorek (b) do 5,5 min, úklid do 10,5 min.
-        timeout-minutes: 45
+        timeout-minutes: 20
         run: |
           set -o pipefail
-          echo "::group::Rozdíl (dry-run)"; t0=$SECONDS
-          # (a) Co by ostrý běh udělal: --dry-run jen čte bucket, nic nezapíše ani nesmaže.
+          # Co by ostrý běh udělal: --dry-run jen čte bucket, nic nezapíše ani nesmaže.
           rclone "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1" --dry-run --checksum --fast-list --checkers 64 2>&1 \
             | tee dry.log | { grep -v -E 'Skipped (copy|delete) as --dry-run' || true; }
           python3 - <<'PY'
@@ -262,23 +260,7 @@ jobs:
                 f"({mb:.0f} MB) + {big} souborů nad 8 MB vždy, smazal by {len(gone)}")
           if gone:  # F-0507: tady se pozná, kdyby mazání bralo celou zemi
               print("::notice title=Zkouška R2 – mazání podle složek::" + ", ".join(f"{k} {v}" for k, v in where.most_common(15)))
-          open("total.txt", "w").write(str(total))
           PY
-          echo "::endgroup::"; echo "::notice title=Zkouška R2 – čas rozdílu::$(( (SECONDS - t0) / 60 )) min"
-          # (b) Rychlost na náhodném vzorku 3000 souborů do zkouska-d3/ (aplikace ji nečtou), pak smazat.
-          # Zkouška 7. 12. (run 47867674881): 5 min nahrávání vytvořilo tolik souborů, že úklid nestihl limit kroku.
-          # Proto malý vzorek a každý příkaz s vlastním limitem; úklid smaže i zbytek předchozích zkoušek.
-          find site/v1 -type f -printf '%P\n' | shuf -n 3000 --random-source=<(yes) > sample.txt
-          start=$SECONDS
-          timeout --signal=INT --kill-after=30s 5m rclone copy site/v1 "r2:$R2_BUCKET/zkouska-d3/v1" --files-from-raw sample.txt \
-            --no-traverse --transfers 64 --checkers 64 --retries 1 --stats 1m --stats-one-line --stats-log-level NOTICE \
-            -v --log-file sample.log || true
-          secs=$((SECONDS - start))
-          # Počítá jen soubory nahrané teď (ne zbytek dřívějších zkoušek ve zkouska-d3/).
-          count=$(grep -c ': Copied' sample.log 2>/dev/null || true); count=${count:-0}
-          timeout --signal=INT --kill-after=30s 10m rclone delete "r2:$R2_BUCKET/zkouska-d3" --fast-list --checkers 64 --rmdirs \
-            || echo "::warning::Složku zkouska-d3 na R2 se nepodařilo celou smazat (aplikace ji nečtou, příští zkouška ji dočistí)."
-          python3 -c "c, s, t = $count, max($secs, 1), int(open('total.txt').read()); r = c / s; print(f'::notice title=Zkouška R2 – rychlost::{c} souborů za {s} s = {r:.0f} souborů/s; plné nahrání {t} souborů ≈ {t / r / 60:.0f} min' if c else '::warning title=Zkouška R2 – rychlost::Měření nic nenahrálo (chyba spojení nebo klíče R2) – podrobnosti v logu.')"
 
   upozorneni:
     # Z-027 (4): když některá úloha spadne, je zrušená nebo překročí čas, přijde issue → e-mail (krok s problems.md
