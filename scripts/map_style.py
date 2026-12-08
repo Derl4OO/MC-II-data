@@ -25,6 +25,19 @@ DEM_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}
 ATTRIBUTION = "© OpenMapTiles © přispěvatelé OpenStreetMap"
 REGULAR, BOLD = ["Noto Sans Regular"], ["Noto Sans Bold"]
 
+# Z-028 (F-0722): names as on the spot (original script), Czech name where the map has one. A place without a Czech
+# name whose name is not in Latin gets its Latin form (name:latin of the tiles) below it, smaller; Latin names once.
+NAME = ["coalesce", ["get", "name:cs"], ["get", "name"]]
+_LATIN_BELOW = ["all", ["!", ["has", "name:cs"]], ["has", "name:latin"], ["!=", ["get", "name:latin"], ["get", "name"]]]
+
+
+def label(tail=None, sep="\n"):
+    """Text of a name label: NAME, or the original with name:latin after `sep` (smaller); `tail` = more text (height)."""
+    more = [tail, {}] if tail is not None else []
+    return ["case", _LATIN_BELOW,
+            ["format", ["get", "name"], {}, sep, {}, ["get", "name:latin"], {"font-scale": 0.8}, *more],
+            ["format", NAME, {}, *more]]
+
 PALETTES = {
     "day": {
         "background": "#f7f1e3", "wood": "#bfdaa6", "grass": "#d6e8c0", "residential": "#f0e4d2",
@@ -179,7 +192,7 @@ def _build(name, p):
         road("trunk", ["trunk", "primary"], p["trunk"], major_w, minzoom=6),
         {"id": "road-name", "type": "symbol", "source": "omt", "source-layer": "transportation_name", "minzoom": 13,
          "filter": ["in", ["get", "class"], ["literal", MAJOR + MINOR]],
-         "layout": {"symbol-placement": "line", "text-field": ["coalesce", ["get", "name:cs"], ["get", "name"]],
+         "layout": {"symbol-placement": "line", "text-field": label(sep=" · "),
                     "text-font": REGULAR, "text-size": width([(13, 11), (17, 15)]), "text-max-angle": 30},
          "paint": {"text-color": p["label_soft"], "text-halo-color": p["halo"], "text-halo-width": 1.5}},
         {"id": "road-ref", "type": "symbol", "source": "omt", "source-layer": "transportation_name", "minzoom": 9,
@@ -188,7 +201,7 @@ def _build(name, p):
                     "text-size": 12, "text-rotation-alignment": "viewport"},
          "paint": {"text-color": p["label_soft"], "text-halo-color": p["halo"], "text-halo-width": 2}},
         {"id": "water-name", "type": "symbol", "source": "omt", "source-layer": "water_name", "minzoom": 11,
-         "layout": {"text-field": ["coalesce", ["get", "name:cs"], ["get", "name"]], "text-font": ["Noto Sans Italic"], "text-size": 13},
+         "layout": {"text-field": label(), "text-font": ["Noto Sans Italic"], "text-size": 13},
          "paint": {"text-color": p["water_label"], "text-halo-color": p["halo"], "text-halo-width": 1.5}},
         # Rider places only: fuel and cafés (orange dots); the apps add their own icons for their own data.
         {"id": "poi-rider", "type": "circle", "source": "omt", "source-layer": "poi", "minzoom": 13,
@@ -197,29 +210,29 @@ def _build(name, p):
                    "circle-stroke-color": p["poi_stroke"], "circle-stroke-width": 2}},
         {"id": "poi-rider-name", "type": "symbol", "source": "omt", "source-layer": "poi", "minzoom": 15,
          "filter": ["in", ["get", "class"], ["literal", ["fuel", "cafe"]]],
-         "layout": {"text-field": ["coalesce", ["get", "name:cs"], ["get", "name"]], "text-font": REGULAR, "text-size": 13,
+         "layout": {"text-field": label(), "text-font": REGULAR, "text-size": 13,
                     "text-offset": [0, 1.2], "text-anchor": "top"},
          "paint": {"text-color": p["label_soft"], "text-halo-color": p["halo"], "text-halo-width": 1.5}},
         # Peaks with height (riders navigate by hills and passes).
         {"id": "peak", "type": "symbol", "source": "omt", "source-layer": "mountain_peak", "minzoom": 11,
          "filter": ["all", ["has", "name"], ["has", "ele"]],
-         "layout": {"text-field": ["concat", ["coalesce", ["get", "name:cs"], ["get", "name"]], "\n", ["to-string", ["get", "ele"]], " m"],
+         "layout": {"text-field": label(["concat", "\n", ["to-string", ["get", "ele"]], " m"]),
                     "text-font": REGULAR, "text-size": 12, "text-max-width": 8},
          "paint": {"text-color": p["peak"], "text-halo-color": p["halo"], "text-halo-width": 1.5}},
         # Place names about 50 % larger than a usual map, bold, readable from the handlebars.
         {"id": "place-village", "type": "symbol", "source": "omt", "source-layer": "place", "minzoom": 10,
          "filter": ["in", ["get", "class"], ["literal", ["village", "hamlet", "suburb"]]],
-         "layout": {"text-field": ["coalesce", ["get", "name:cs"], ["get", "name"]], "text-font": BOLD,
+         "layout": {"text-field": label(), "text-font": BOLD,
                     "text-size": width([(10, 13), (14, 20), (17, 24)]), "text-max-width": 8},
          "paint": {"text-color": p["label"], "text-halo-color": p["halo"], "text-halo-width": 2}},
         {"id": "place-town", "type": "symbol", "source": "omt", "source-layer": "place", "minzoom": 7,
          "filter": ["==", ["get", "class"], "town"],
-         "layout": {"text-field": ["coalesce", ["get", "name:cs"], ["get", "name"]], "text-font": BOLD,
+         "layout": {"text-field": label(), "text-font": BOLD,
                     "text-size": width([(7, 13), (11, 20), (15, 26)]), "text-max-width": 8},
          "paint": {"text-color": p["label"], "text-halo-color": p["halo"], "text-halo-width": 2}},
         {"id": "place-city", "type": "symbol", "source": "omt", "source-layer": "place", "minzoom": 4,
          "filter": ["==", ["get", "class"], "city"],
-         "layout": {"text-field": ["coalesce", ["get", "name:cs"], ["get", "name"]], "text-font": BOLD,
+         "layout": {"text-field": label(), "text-font": BOLD,
                     "text-size": width([(4, 13), (8, 20), (12, 28)]), "text-max-width": 8},
          "paint": {"text-color": p["label"], "text-halo-color": p["halo"], "text-halo-width": 2.5}},
     ]
@@ -267,13 +280,12 @@ def tune(layers, p, major_w, minor_w, name):
     after("peak",
           {"id": "pass", "type": "symbol", "source": "omt", "source-layer": "mountain_peak", "minzoom": 10,
            "filter": ["all", ["==", ["get", "class"], "saddle"], ["has", "name"]],
-           "layout": {"text-field": ["concat", ["coalesce", ["get", "name:cs"], ["get", "name"]],
-                                     ["case", ["has", "ele"], ["concat", "\n", ["to-string", ["get", "ele"]], " m"], ""]],
+           "layout": {"text-field": label(["case", ["has", "ele"], ["concat", "\n", ["to-string", ["get", "ele"]], " m"], ""]),
                       "text-font": BOLD, "text-size": 13, "text-max-width": 8},
            "paint": {"text-color": p["peak"], "text-halo-color": p["halo"], "text-halo-width": 2}},
           {"id": "protected-name", "type": "symbol", "source": "omt", "source-layer": "park", "minzoom": 9, "maxzoom": 13,
            "filter": ["all", ["has", "name"], ["in", ["get", "class"], ["literal", ["national_park", "protected_area"]]]],
-           "layout": {"text-field": ["coalesce", ["get", "name:cs"], ["get", "name"]], "text-font": ["Noto Sans Italic"],
+           "layout": {"text-field": label(), "text-font": ["Noto Sans Italic"],
                       "text-size": 13, "text-max-width": 9},
            "paint": {"text-color": p["protected"], "text-halo-color": p["halo"], "text-halo-width": 1.5}})
     # Flat hill shading (Julien 3. 11.: ok if not 3D terrain), soft and warm.

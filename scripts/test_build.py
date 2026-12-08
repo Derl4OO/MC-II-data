@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Small tests of speed limit parsing (python3 -m unittest discover -s scripts -p 'test_*.py')."""
+import json
 import os
 import sys
 import unittest
@@ -445,6 +446,53 @@ class TranslitTest(unittest.TestCase):
         import translit
         self.assertEqual(translit.legacy_normalize("Łódź"), "odz")
         self.assertEqual(translit.legacy_normalize("Maßmannstraße"), "ma mannstra e")
+
+
+class MapLabelTest(unittest.TestCase):
+    """Z-028 / F-0722: original name, Latin below only without a Czech name and when it differs (fields as in the
+    OpenFreeMap tiles, read 8. 12. 2026 around Belgrade and Thessaloniki)."""
+
+    @staticmethod
+    def evaluate(expr, f):
+        if not isinstance(expr, list):
+            return expr
+        op, args = expr[0], expr[1:]
+        ev = lambda e: MapLabelTest.evaluate(e, f)  # noqa: E731
+        if op == "get": return f.get(args[0])
+        if op == "has": return args[0] in f
+        if op == "!": return not ev(args[0])
+        if op == "!=": return ev(args[0]) != ev(args[1])
+        if op == "all": return all(ev(a) for a in args)
+        if op == "coalesce": return next((v for v in map(ev, args) if v is not None), None)
+        if op == "concat": return "".join(str(ev(a)) for a in args)
+        if op == "to-string": return str(ev(args[0]))
+        if op == "case":
+            for k in range(0, len(args) - 1, 2):
+                if ev(args[k]): return ev(args[k + 1])
+            return ev(args[-1])
+        if op == "format":
+            return [(ev(args[k]), args[k + 1].get("font-scale", 1)) for k in range(0, len(args), 2)]
+        raise ValueError(op)
+
+    def test_labels(self):
+        import map_style
+        style = map_style.build("day")
+        layer = next(l for l in style["layers"] if l["id"] == "place-village")["layout"]["text-field"]
+        cases = [
+            ({"name": "Ковачевац", "name:latin": "Kovacevac"}, [("Ковачевац", 1), ("\n", 1), ("Kovacevac", 0.8)]),
+            ({"name": "Θέρμη", "name:latin": "Thermi"}, [("Θέρμη", 1), ("\n", 1), ("Thermi", 0.8)]),
+            ({"name": "Θεσσαλονίκη", "name:cs": "Soluň", "name:latin": "Thessaloniki"}, [("Soluň", 1)]),
+            ({"name": "Makarska", "name:latin": "Makarska"}, [("Makarska", 1)]),
+            ({"name": "Jívová"}, [("Jívová", 1)]),
+        ]
+        for feature, text in cases:
+            self.assertEqual(self.evaluate(layer, feature), text, feature)
+        peak = next(l for l in style["layers"] if l["id"] == "peak")["layout"]["text-field"]
+        self.assertEqual(self.evaluate(peak, {"name": "Олимп", "name:latin": "Olimp", "ele": 2917})[-1], ("\n2917 m", 1))
+        for layer in style["layers"]:
+            field = layer.get("layout", {}).get("text-field")
+            if isinstance(field, list) and "name:cs" in json.dumps(field):
+                self.assertEqual(field[0], "case", layer["id"])  # every name label goes through map_style.label
 
 
 if __name__ == "__main__":
