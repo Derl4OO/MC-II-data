@@ -497,8 +497,11 @@ def build_roads(files, out_dir):
                     if URBAN_CELLS else None
                 street = kind.replace("_link", "") in ("residential", "living_street")
                 if limit is not None or not URBAN_CELLS or variable_signs(tags):
-                    # Not split (piece ids and data size stay): town = most of its points in a built-up area.
-                    pieces = [(0, len(nodes) - 1, limit, None if flags is None else 2 * sum(flags) > len(flags))]
+                    # Not split (piece ids and data size stay): town = most of its points in a built-up area,
+                    # but never with a posted limit over 60 (a bypass along a retail zone is no village street: it
+                    # must keep the sensitive curve threshold – review B1b).
+                    town = None if flags is None else 2 * sum(flags) > len(flags) and (limit is None or limit <= 60)
+                    pieces = [(0, len(nodes) - 1, limit, town)]
                 else:
                     # No tag: implied limit, split where the road enters or leaves a built-up area
                     # (pieces share the node, so the road network stays connected).

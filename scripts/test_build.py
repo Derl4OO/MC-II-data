@@ -526,6 +526,7 @@ class TownFlagTest(unittest.TestCase):
                 f.write("w11 v1 Thighway=secondary,maxspeed=50 Nn5x16.0y48.05,n6x16.001y48.0505,n7x16.002y48.05\n")
                 f.write("w12 v1 Thighway=tertiary,maxspeed=50 Nn8x16.0y48.0001,n9x16.001y48.0001,n10x16.002y48.0001\n")
                 f.write("w13 v1 Thighway=residential Nn11x16.1y48.1,n12x16.101y48.1\n")
+                f.write("w14 v1 Thighway=primary,maxspeed=90 Nn13x16.0y48.0001,n14x16.001y48.0001,n15x16.002y48.0001\n")
             build.build_roads([opl], work)
             roads = {}
             for path in os.listdir(os.path.join(work, "roads")):
@@ -535,6 +536,7 @@ class TownFlagTest(unittest.TestCase):
             self.assertEqual(roads[11], (50, False))     # signed 50 outside a village (serpentine)
             self.assertEqual(roads[12], (50, True))      # signed 50 in the village
             self.assertEqual(roads[13], (40, True))      # residential street counts as town
+            self.assertEqual(roads[14], (90, False))     # 90 through a built-up (retail) area: not a village street
             for limit, town in roads.values():
                 self.assertIsInstance(town, bool)        # JSON true/false (Swift Bool)
         finally:
