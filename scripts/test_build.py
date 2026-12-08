@@ -506,5 +506,42 @@ class BuildingCountriesTest(unittest.TestCase):
             self.assertTrue(countries[cc].get("limits"), cc)  # buildings only change the default limits
 
 
+class TownFlagTest(unittest.TestCase):
+    """F-0763: every piece of road says whether it is in a built-up area; works with any urban limit (Z4: a country
+    with 40 in villages, like Albania, B2)."""
+
+    def test_town(self):
+        import shutil
+        import tempfile
+        import merge
+        work = tempfile.mkdtemp()
+        try:
+            build.RULES.clear()
+            build.RULES.update({"urban": 40, "rural": 80, "motorway": 130})  # made-up country (AL-like)
+            for x in range(12306, 12311):
+                build.URBAN_CELLS.add((x, 53333))
+            opl = os.path.join(work, "roads.opl")
+            with open(opl, "w", encoding="utf-8") as f:
+                f.write("w10 v1 Thighway=secondary Nn1x16.0y48.0001,n2x16.002y48.0001,n3x16.01y48.0001,n4x16.02y48.0001\n")
+                f.write("w11 v1 Thighway=secondary,maxspeed=50 Nn5x16.0y48.05,n6x16.001y48.0505,n7x16.002y48.05\n")
+                f.write("w12 v1 Thighway=tertiary,maxspeed=50 Nn8x16.0y48.0001,n9x16.001y48.0001,n10x16.002y48.0001\n")
+                f.write("w13 v1 Thighway=residential Nn11x16.1y48.1,n12x16.101y48.1\n")
+            build.build_roads([opl], work)
+            roads = {}
+            for path in os.listdir(os.path.join(work, "roads")):
+                roads.update({r["id"]: (r["limit"], r.get("town")) for r in merge.inflate(os.path.join(work, "roads", path))})
+            self.assertEqual(roads[1000], (40, True))    # village part of w10
+            self.assertEqual(roads[1001], (80, False))   # outside
+            self.assertEqual(roads[11], (50, False))     # signed 50 outside a village (serpentine)
+            self.assertEqual(roads[12], (50, True))      # signed 50 in the village
+            self.assertEqual(roads[13], (40, True))      # residential street counts as town
+            for limit, town in roads.values():
+                self.assertIsInstance(town, bool)        # JSON true/false (Swift Bool)
+        finally:
+            build.URBAN_CELLS.clear()
+            build.set_country("cz")
+            shutil.rmtree(work)
+
+
 if __name__ == "__main__":
     unittest.main()

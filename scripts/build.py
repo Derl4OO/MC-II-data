@@ -491,23 +491,30 @@ def build_roads(files, out_dir):
                 limit = speed_limit(tags, kind)
                 # "signed": the limit is posted in OSM (sign, zone), not just the road-class default.
                 signed = speed_limit(tags, "") is not None
+                # F-0763: built-up area (after the village signs) along the road – the apps take "town" from here
+                # instead of guessing it from a 50 limit (wrong in AL 40, GR 30 and on a signed 50 outside villages).
+                flags = snap_to_signs([is_urban(URBAN_CELLS, lons[i], lats[i]) for i in range(len(nodes))], lons, lats) \
+                    if URBAN_CELLS else None
+                street = kind.replace("_link", "") in ("residential", "living_street")
                 if limit is not None or not URBAN_CELLS or variable_signs(tags):
-                    pieces = [(0, len(nodes) - 1, limit)]
+                    # Not split (piece ids and data size stay): town = most of its points in a built-up area.
+                    pieces = [(0, len(nodes) - 1, limit, None if flags is None else 2 * sum(flags) > len(flags))]
                 else:
                     # No tag: implied limit, split where the road enters or leaves a built-up area
                     # (pieces share the node, so the road network stays connected).
-                    flags = snap_to_signs([is_urban(URBAN_CELLS, lons[i], lats[i]) for i in range(len(nodes))], lons, lats)
                     pieces, start = [], 0
                     for i in range(1, len(nodes)):
                         if i == len(nodes) - 1 or flags[i] != flags[start]:
-                            pieces.append((start, i, implied_limit(tags, kind, flags[start], lats[start], lons[start])))
+                            pieces.append((start, i, implied_limit(tags, kind, flags[start], lats[start], lons[start]), flags[start]))
                             start = i
-                for k, (a, b, piece_limit) in enumerate(pieces):
+                for k, (a, b, piece_limit, town) in enumerate(pieces):
                     pid = wid if len(pieces) == 1 else wid * 100 + k
                     piece = {"id": pid, "nodes": [n[0] for n in nodes[a:b + 1]], "lats": lats[a:b + 1], "lons": lons[a:b + 1],
                              "kind": kind, "limit": piece_limit, "oneway": oneway(tags, kind)}
                     if signed:
                         piece["signed"] = True  # JSON true (Swift Bool decodes only true/false)
+                    if town is not None:
+                        piece["town"] = bool(town or street)  # JSON true/false; residential streets count as town (as the apps)
                     # Wet road / time of day (apps use it when it rains, from the weather they already load).
                     piece.update(conditional_limits(tags, piece_limit))
                     LIMIT_STATS["none" if piece_limit is None else "signed" if signed else "implied"] += 1
