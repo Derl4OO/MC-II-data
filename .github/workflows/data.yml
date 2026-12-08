@@ -225,6 +225,9 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
+          # Novější aws CLI posílá kontrolní součty CRC, které R2 nemusí přijmout – jen když je služba vyžaduje.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
         run: |
           # F-0691 / Z-027 (1): jen soubory se změněným obsahem – MD5 souboru proti ETag na R2 (u souborů
           # nahraných najednou je ETag = MD5), datum se neporovnává. F-0506: změněná dlaždice stejné velikosti
@@ -240,7 +243,7 @@ jobs:
           (cd site/v1 && find . -type f -size +8191k | sed 's|^\./||') > big.txt  # chyba find ukončí krok
           big=0
           while IFS= read -r f; do
-            aws s3 cp "site/v1/$f" "s3://$R2_BUCKET/v1/$f" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --only-show-errors
+            aws s3 cp "site/v1/$f" "s3://$R2_BUCKET/v1/$f" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --only-show-errors </dev/null
             big=$((big + 1))
           done < big.txt
           # Z-027 (2): nejdřív data, meta.json a config.json až nakonec – přerušené nahrání tak neohlásí data,
