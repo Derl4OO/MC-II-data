@@ -495,5 +495,16 @@ class MapLabelTest(unittest.TestCase):
                 self.assertEqual(field[0], "case", layer["id"])  # every name label goes through map_style.label
 
 
+class BuildingCountriesTest(unittest.TestCase):
+    """F-0712: villages by buildings where landuse is missing – the countries come from config/countries.json."""
+
+    def test_from_config(self):
+        self.assertEqual(build.BUILDING_COUNTRIES, {"cz", "sk", "hr", "hu", "si"})
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "countries.json"), encoding="utf-8") as f:
+            countries = {c["id"]: c for c in json.load(f)["countries"]}
+        for cc in build.BUILDING_COUNTRIES:
+            self.assertTrue(countries[cc].get("limits"), cc)  # buildings only change the default limits
+
+
 if __name__ == "__main__":
     unittest.main()

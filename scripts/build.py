@@ -212,9 +212,14 @@ CELL_LAT, CELL_LON = 0.0009, 0.0013
 # "a/" = areas: closed ways AND multipolygon relations (bigger villages are often relations – they were missed
 # before, so roads there got 90 instead of 50, e.g. Kožušany, Julien 8. 11.).
 URBAN_FILTER = ["a/landuse=residential,retail,commercial"]
-# Fallback where landuse is not drawn at all: many buildings close together = a village. Only for these
-# countries (building data of all of Europe would be too big for the build).
-BUILDING_COUNTRIES = {"cz", "sk"}
+# Fallback where landuse is not drawn at all: many buildings close together = a village. Only for countries with
+# "buildings": true in config/countries.json (F-0712: CZ, SK, HR, HU, SI; building data of all of Europe would be too
+# big for the build – the large countries have built-up areas drawn well).
+def building_countries():
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "countries.json"), encoding="utf-8") as f:
+        return {c["id"] for c in json.load(f)["countries"] if c.get("buildings")}
+
+BUILDING_COUNTRIES = building_countries()
 BUILDINGS_PER_CELL = 4
 
 def extract_urban(work):

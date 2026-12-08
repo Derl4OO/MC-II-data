@@ -1,17 +1,19 @@
 {
- "_info": "Země dat MotoCesty. Přidat zemi = přidat řádek (id = kód země, geofabrik = cesta na download.geofabrik.de). limits: true jen když jsou v config/limits.json ověřená zákonná pravidla. translit (Z-028): jazyk úředního přepisu do latinky pro názvy v jiném písmu (sr, mk, bg, el – pravidla v config/translit.json, oddíl official); bez klíče = jen latinka.",
+ "_info": "Země dat MotoCesty. Přidat zemi = přidat řádek (id = kód země, geofabrik = cesta na download.geofabrik.de). limits: true jen když jsou v config/limits.json ověřená zákonná pravidla. translit (Z-028): jazyk úředního přepisu do latinky pro názvy v jiném písmu (sr, mk, bg, el – pravidla v config/translit.json, oddíl official); bez klíče = jen latinka. buildings (F-0712): obec i podle hustoty budov tam, kde chybí zakreslená zástavba (delší sestavení; B2 zapne Balkánu).",
  "countries": [
   {
    "id": "cz",
    "name": "Česko",
    "geofabrik": "europe/czech-republic",
-   "limits": true
+   "limits": true,
+   "buildings": true
   },
   {
    "id": "sk",
    "name": "Slovensko",
    "geofabrik": "europe/slovakia",
-   "limits": true
+   "limits": true,
+   "buildings": true
   },
   {
    "id": "pl",
@@ -35,19 +37,22 @@
    "id": "hu",
    "name": "Maďarsko",
    "geofabrik": "europe/hungary",
-   "limits": true
+   "limits": true,
+   "buildings": true
   },
   {
    "id": "si",
    "name": "Slovinsko",
    "geofabrik": "europe/slovenia",
-   "limits": true
+   "limits": true,
+   "buildings": true
   },
   {
    "id": "hr",
    "name": "Chorvatsko",
    "geofabrik": "europe/croatia",
-   "limits": true
+   "limits": true,
+   "buildings": true
   },
   {
    "id": "ch",
