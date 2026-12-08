@@ -13,7 +13,9 @@ from collections import defaultdict
 import build
 
 
-def build_addresses(opl_path, out_dir):
+def build_addresses(opl_path, out_dir, lang=None):
+    """lang = config/countries.json "translit" (Z-028): street and town in another script are written in Latin as on
+    road signs, the originals as a 6th field ("street | town") that search reads too; older apps read only 5 fields."""
     groups = defaultdict(list)
     with open(opl_path, encoding="utf-8") as f:
         for line in f:
@@ -39,8 +41,11 @@ def build_addresses(opl_path, out_dir):
             groups[(street, town, part, tags.get("addr:postcode", ""))].append([number, round(lat, 5), round(lon, 5)])
     by_key = defaultdict(list)
     for (street, town, part, postcode), points in groups.items():
-        row = [street, town, part, postcode, points]
-        for key in {w[:3] for w in build.normalize(street).split()[:4] if len(w) >= 3}:
+        row = [build.translit.official(street, lang), build.translit.official(town, lang), part, postcode, points]
+        originals = " | ".join(o for o, latin in ((street, row[0]), (town, row[1])) if o and o != latin)
+        if originals:
+            row.append(originals)
+        for key in build.search_keys([row[0], *(originals.split(" | ")[:1] if street != row[0] else [])], 3, words=4):
             by_key[key].append(row)
     folder = os.path.join(out_dir, "addr")
     os.makedirs(folder, exist_ok=True)

@@ -81,13 +81,13 @@ def run(cc, work, out):
     # Rule 2 (4. 11.): cafés and motorests only with opening hours, web or phone – fewer on purpose.
     stats["sightsRule"] = 2
     build.extract_pois(work, None if info.get("limits") else build.POI_FILTERS_FOREIGN)
-    rows = build.poi_rows(work, out)
+    rows = build.poi_rows(work, out, info.get("translit"))
     with gzip.open(os.path.join(out, "pois.json.gz"), "wt", encoding="utf-8") as f:
         json.dump(rows, f, ensure_ascii=False, separators=(",", ":"))
     stats["pois"] = len(rows)
     if cc != "cz":  # CZ has the complete RÚIAN (merge.py); elsewhere addresses from OSM, offline and storable
         osmium(pbf, ["nw/addr:housenumber", "nw/addr:conscriptionnumber"], os.path.join(work, f"addr-{cc}.opl"))
-        stats["addresses"] = osm_addresses.build_addresses(os.path.join(work, f"addr-{cc}.opl"), out)
+        stats["addresses"] = osm_addresses.build_addresses(os.path.join(work, f"addr-{cc}.opl"), out, info.get("translit"))
         os.remove(os.path.join(work, f"addr-{cc}.opl"))
     runs = moto_tiles.read_curves(work)
     with gzip.open(os.path.join(out, "curves.json.gz"), "wt") as f:

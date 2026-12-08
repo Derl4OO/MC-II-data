@@ -398,6 +398,49 @@ class TranslitTest(unittest.TestCase):
         self.assertTrue(translit.is_latin("Kraków 2"))
         self.assertFalse(translit.is_latin("Ниш"))
 
+    def test_search_rows_f0713(self):
+        """F-0713, Z-028: names in another script in Latin (official, sr-Latn, name:en), originals as other names,
+        file keys by the new and the old key; Latin names unchanged."""
+        import shutil
+        import tempfile
+        import merge
+        import osm_addresses
+        work = tempfile.mkdtemp()
+        try:
+            with open(os.path.join(work, "pois-xx.opl"), "w", encoding="utf-8") as f:
+                f.write("n1 v1 Tplace=town,name=Ниш x21.9 y43.3\n")
+                f.write("n2 v1 Tplace=village,name=Аранђеловац,name:sr-Latn=Aranđelovac x20.5 y44.3\n")
+                f.write("n3 v1 Tplace=city,name=Łódź,name:cs=Lodž x19.4 y51.7\n")
+                f.write("n4 v1 Tamenity=restaurant,name=Θέρμη,addr:city=Θεσσαλονίκη x22.9 y40.6\n")
+            rows = {r[0]: r for r in build.poi_rows(work, work, "sr")}
+            self.assertEqual(rows[43.3][2], "Niš")
+            self.assertEqual(rows[43.3][6], "Ниш")
+            self.assertEqual(rows[44.3][2], "Aranđelovac")
+            self.assertEqual(rows[51.7][2], "Łódź")
+            self.assertEqual(rows[51.7][6], "Lodž")
+            greek = {r[0]: r for r in build.poi_rows(work, work, "el")}[40.6]
+            self.assertEqual(greek[2:7], ["Thermi", "restaurant", "Thessaloniki", "", "Θέρμη | Θεσσαλονίκη"])
+            plain = {r[0]: r for r in build.poi_rows(work, work, None)}[43.3]
+            self.assertEqual((plain[2], plain[6]), ("Ниш", ""))  # no rules and no Latin tag: as it is
+            out = os.path.join(work, "out")
+            build.write_pois(list(rows.values()), out, tiles=False)
+            keys = set(os.listdir(os.path.join(out, "pois", "n")))
+            self.assertTrue({"ni.bin", "lo.bin", "od.bin", "ar.bin", "th.bin"} <= keys, keys)  # od = old key of Łódź
+            nis = [r for r in merge.inflate(os.path.join(out, "pois", "n", "ni.bin")) if r[0] == 43.3][0]
+            self.assertEqual(nis, [43.3, 21.9, "Niš", "city", "", "Ниш"])
+            lodz = [r for r in merge.inflate(os.path.join(out, "pois", "n", "lo.bin")) if r[0] == 51.7][0]
+            self.assertEqual(len(lodz), 6)
+            with open(os.path.join(work, "addr.opl"), "w", encoding="utf-8") as f:
+                f.write("n9 v1 Taddr:housenumber=1,addr:street=Кнеза%20%Милоша,addr:city=Београд x20.46 y44.8\n")
+                f.write("n8 v1 Taddr:housenumber=2,addr:street=Łąkowa,addr:city=Kraków x19.9 y50.0\n")
+            osm_addresses.build_addresses(os.path.join(work, "addr.opl"), out, "sr")
+            files = set(os.listdir(os.path.join(out, "addr")))
+            self.assertTrue({"kne.bin", "mil.bin", "lak.bin", "ako.bin"} <= files, files)  # ako = old key of Łąkowa
+            street = merge.inflate(os.path.join(out, "addr", "kne.bin"))[0]
+            self.assertEqual(street[:2] + street[5:], ["Kneza Miloša", "Beograd", "Кнеза Милоша | Београд"])
+        finally:
+            shutil.rmtree(work)
+
     def test_legacy_key(self):
         import translit
         self.assertEqual(translit.legacy_normalize("Łódź"), "odz")

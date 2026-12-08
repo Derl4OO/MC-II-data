@@ -15,8 +15,10 @@ Output (site/v1/):
   meta.json          build time and counts
 Data © OpenStreetMap contributors, ODbL.
 """
-import glob, json, math, os, re, subprocess, sys, time, unicodedata, zlib
+import glob, json, math, os, re, subprocess, sys, time, zlib
 from collections import defaultdict
+
+import translit
 
 TILE_LAT, TILE_LON = 0.05, 0.075
 KINDS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street"}
@@ -667,8 +669,33 @@ def poi_kind(tags):
     return None
 
 def normalize(text):
-    plain = "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)).lower()
-    return re.sub(r"[^a-z0-9]+", " ", plain).strip()
+    """Search key (F-0713): the letter table of config/translit.json, same as the apps."""
+    return translit.normalize(text)
+
+def search_keys(texts, length, words=5):
+    """File keys of the names: the first `length` letters of each of the first `words` words, by the new key and by the
+    key of data before B1b (apps older than iOS 0.8.39 / Android 0.5.40 search only with that one)."""
+    keys = set()
+    for text in texts:
+        if not text:
+            continue
+        for key_of in (translit.normalize, translit.legacy_normalize):
+            keys.update(w[:length] for w in key_of(text).split()[:words] if len(w) >= length)
+    return keys
+
+def latin_name(tags, lang):
+    """(Latin name, original) – Z-028: shown and found in Latin as on road signs; the original in another script
+    stays as an extra name (row field 6). Serbian etc.: name:<lang>-Latn, else the official transliteration of the
+    country, else name:latin / name:en (country without rules), else the name as it is."""
+    name = tags.get("name") or ""
+    if not name or translit.is_latin(name):
+        return name, ""
+    latin = (tags.get(f"name:{lang}-Latn") if lang else None) \
+        or (translit.official(name, lang) if lang in translit.OFFICIAL else None) \
+        or tags.get("name:latin") or tags.get("name:en")
+    if not latin or not translit.is_latin(latin):
+        return name, ""
+    return latin, name
 
 def write_bin(path, rows):
     payload = json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -678,13 +705,15 @@ def write_bin(path, rows):
 
 def build_pois(work, out_dir):
     """pois/n/<2 letters>.bin: places whose name has a word starting with those letters (name search);
-    pois/t/<x>_<y>.bin: places in a road tile ("near me" chips). Row = [lat, lon, name, kind, town]."""
+    pois/t/<x>_<y>.bin: places in a road tile ("near me" chips). Row = [lat, lon, name, kind, town(, other names)]."""
     rows = poi_rows(work, out_dir)
     write_pois(rows, out_dir)
     return len(rows)
 
-def poi_rows(work, tmp_dir):
-    """Rows [lat, lon, name, kind, town] from pois-*.opl (also used per country by region.py)."""
+def poi_rows(work, tmp_dir, lang=None):
+    """Rows [lat, lon, name, kind, town, brand, other names] from pois-*.opl (also used per country by region.py).
+    lang = config/countries.json "translit" of the country (Z-028). Other names (F-0713, Z-028): the original name in
+    another script first, then name:cs / name:en when they differ – joined by " | ", found by search, shown by new apps."""
     tmp = os.path.join(tmp_dir, "pois.tmp.json")
     build_points(sorted(glob.glob(os.path.join(work, "pois-*.opl"))), tmp,
                  lambda t: poi_kind(t) is not None and (bool(t.get("name")) or t.get("amenity") == "motorcycle_parking")
@@ -698,20 +727,36 @@ def poi_rows(work, tmp_dir):
         lon = e["lon"] if "lon" in e else e["center"]["lon"]
         tags = e["tags"]
         kind = poi_kind(tags)
-        name = fuel_name(tags) if kind == "fuel" else (tags.get("name") or tags.get("brand") or "Parkování motorek")
-        rows.append([round(lat, 5), round(lon, 5), name, kind, tags.get("addr:city") or tags.get("addr:place") or "",
-                     tags.get("brand", "")])
+        if kind == "fuel":
+            name, original = fuel_name(tags), ""
+        elif tags.get("name"):
+            name, original = latin_name(tags, lang)
+        else:
+            name, original = tags.get("brand") or "Parkování motorek", ""
+        town = tags.get("addr:city") or tags.get("addr:place") or ""
+        town_original = ""
+        if town and not translit.is_latin(town):
+            latin_town = translit.official(town, lang)
+            if latin_town != town and translit.is_latin(latin_town):
+                town, town_original = latin_town, town
+        others = []
+        for other in (original, tags.get("name:cs"), tags.get("name:en"), town_original):
+            if other and other != name and other not in others:
+                others.append(other)
+        rows.append([round(lat, 5), round(lon, 5), name, kind, town, tags.get("brand", ""), " | ".join(others)])
     return rows
 
 def write_pois(rows, out_dir, name_dir=("pois", "n"), tiles=True):
-    """Name index (name_dir/<2 letters>.bin) and, with tiles, pois/t/<x>_<y>.bin. Rows keep 5 fields in the files."""
+    """Name index (name_dir/<2 letters>.bin) and, with tiles, pois/t/<x>_<y>.bin. Files keep 5 fields, plus a 6th
+    (other names) when the row has them – older apps read only the first 5."""
     by_name, by_tile = defaultdict(list), defaultdict(list)
     for row in rows:
         lat, lon, name = row[0], row[1], row[2]
         brand = row[5] if len(row) > 5 else ""
-        short = row[:5]
+        others = row[6] if len(row) > 6 else ""
+        short = row[:5] + ([others] if others else [])
         if name_dir:
-            for key in {w[:2] for w in normalize(name + " " + brand).split()[:5] if len(w) >= 2}:
+            for key in search_keys([name + " " + brand, *others.split(" | ")], 2):
                 by_name[key].append(short)
         if tiles:
             by_tile[(math.floor(lon / TILE_LON), math.floor(lat / TILE_LAT))].append(short)
