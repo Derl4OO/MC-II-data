@@ -55,7 +55,8 @@ jobs:
         # (zkouška 3. 12.: Německo, curl kód 7). Bez minulé verze v mezipaměti země v datech chybí: na R2 se
         # nic nesmaže, chybí-li Česko nebo Slovensko, merge.py nasazení zastaví (F-0688).
         continue-on-error: true
-        run: curl -sSfL --retry 5 --retry-delay 30 --retry-all-errors -o ${{ matrix.country.id }}.osm.pbf https://download.geofabrik.de/${{ matrix.country.geofabrik }}-latest.osm.pbf
+        # Opakování až ~15 min (dřív 5× po 30 s ≈ 3 min): 8. 12. CZ, CH a LU vzdaly po 3 min (curl 7).
+        run: curl -sSfL --connect-timeout 30 --retry 15 --retry-delay 60 --retry-all-errors -o ${{ matrix.country.id }}.osm.pbf https://download.geofabrik.de/${{ matrix.country.geofabrik }}-latest.osm.pbf
       - name: Minulá přijatá verze
         uses: actions/cache/restore@v4
         with:
