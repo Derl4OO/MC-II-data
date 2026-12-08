@@ -141,5 +141,509 @@
    "IKEA",
    "ikea"
   ]
+ ],
+ "_official": "Úřední přepis do latinky (Z-028) pro popisky, výsledky hledání a texty navigace – latinka jako na cedulích. Jazyk země je v config/countries.json (translit). Stejný postup v datech (scripts/translit.py official), iOS a Androidu: po slovech (slovo = souvislá písmena); písmeno se v tabulce hledá malé nejdřív celé (й, ѓ, ќ), pak bez značek (ά → α); co v tabulce není, zůstane beze změny (Kraków); řecká přehláska (ϊ, ϋ) dělá samostatné písmeno; v každém místě slova postupně: end (skupina na konci slova), afterU (řecké αυ/ευ/ηυ: v před samohláskou a znělou souhláskou, f před neznělou a na konci slova, ne když má υ přehlásku), start (skupina na začátku slova), groups (2 písmena), letters (1 písmeno), jinak písmeno beze změny. Velká písmena: celé slovo velkými (víc než 1 písmeno) → výsledek velkými; jinak velké první písmeno → velké první písmeno výsledku. sr = srbská latinka (gajica), mk = úřední makedonská latinka (ѓ gj, ќ kj, ž č š – oprava koordinátora 8. 12.), bg = Закон за транслитерацията 2009 (-ия na konci slova → ia), el = ELOT 743 typ 2 bez přízvuků. officialTests = kontrolní případy (Codex codex/prepis-tabulky.md, ověřeno proti normám).",
+ "official": {
+  "sr": {
+   "letters": {
+    "а": "a",
+    "б": "b",
+    "в": "v",
+    "г": "g",
+    "д": "d",
+    "ђ": "đ",
+    "е": "e",
+    "ж": "ž",
+    "з": "z",
+    "и": "i",
+    "ј": "j",
+    "к": "k",
+    "л": "l",
+    "љ": "lj",
+    "м": "m",
+    "н": "n",
+    "њ": "nj",
+    "о": "o",
+    "п": "p",
+    "р": "r",
+    "с": "s",
+    "т": "t",
+    "ћ": "ć",
+    "у": "u",
+    "ф": "f",
+    "х": "h",
+    "ц": "c",
+    "ч": "č",
+    "џ": "dž",
+    "ш": "š"
+   }
+  },
+  "mk": {
+   "letters": {
+    "а": "a",
+    "б": "b",
+    "в": "v",
+    "г": "g",
+    "д": "d",
+    "ѓ": "gj",
+    "е": "e",
+    "ж": "ž",
+    "з": "z",
+    "ѕ": "dz",
+    "и": "i",
+    "ј": "j",
+    "к": "k",
+    "л": "l",
+    "љ": "lj",
+    "м": "m",
+    "н": "n",
+    "њ": "nj",
+    "о": "o",
+    "п": "p",
+    "р": "r",
+    "с": "s",
+    "т": "t",
+    "ќ": "kj",
+    "у": "u",
+    "ф": "f",
+    "х": "h",
+    "ц": "c",
+    "ч": "č",
+    "џ": "dž",
+    "ш": "š"
+   }
+  },
+  "bg": {
+   "letters": {
+    "а": "a",
+    "б": "b",
+    "в": "v",
+    "г": "g",
+    "д": "d",
+    "е": "e",
+    "ж": "zh",
+    "з": "z",
+    "и": "i",
+    "й": "y",
+    "к": "k",
+    "л": "l",
+    "м": "m",
+    "н": "n",
+    "о": "o",
+    "п": "p",
+    "р": "r",
+    "с": "s",
+    "т": "t",
+    "у": "u",
+    "ф": "f",
+    "х": "h",
+    "ц": "ts",
+    "ч": "ch",
+    "ш": "sh",
+    "щ": "sht",
+    "ъ": "a",
+    "ь": "y",
+    "ю": "yu",
+    "я": "ya"
+   },
+   "end": {
+    "ия": "ia"
+   }
+  },
+  "el": {
+   "letters": {
+    "α": "a",
+    "β": "v",
+    "γ": "g",
+    "δ": "d",
+    "ε": "e",
+    "ζ": "z",
+    "η": "i",
+    "θ": "th",
+    "ι": "i",
+    "κ": "k",
+    "λ": "l",
+    "μ": "m",
+    "ν": "n",
+    "ξ": "x",
+    "ο": "o",
+    "π": "p",
+    "ρ": "r",
+    "σ": "s",
+    "ς": "s",
+    "τ": "t",
+    "υ": "y",
+    "φ": "f",
+    "χ": "ch",
+    "ψ": "ps",
+    "ω": "o"
+   },
+   "groups": {
+    "ου": "ou",
+    "γγ": "ng",
+    "γξ": "nx",
+    "γχ": "nch"
+   },
+   "start": {
+    "μπ": "b"
+   },
+   "afterU": {
+    "vowels": {
+     "α": "a",
+     "ε": "e",
+     "η": "i"
+    },
+    "voiced": "v",
+    "voiceless": "f",
+    "voicelessNext": "θκξπστφχψς"
+   }
+  }
+ },
+ "officialTests": [
+  [
+   "el",
+   "Αθήνα",
+   "Athina"
+  ],
+  [
+   "el",
+   "Θεσσαλονίκη",
+   "Thessaloniki"
+  ],
+  [
+   "el",
+   "Πάτρα",
+   "Patra"
+  ],
+  [
+   "el",
+   "Ηράκλειο",
+   "Irakleio"
+  ],
+  [
+   "el",
+   "Χανιά",
+   "Chania"
+  ],
+  [
+   "el",
+   "Ρέθυμνο",
+   "Rethymno"
+  ],
+  [
+   "el",
+   "Άγιος Νικόλαος",
+   "Agios Nikolaos"
+  ],
+  [
+   "el",
+   "Σητεία",
+   "Siteia"
+  ],
+  [
+   "el",
+   "Ιωάννινα",
+   "Ioannina"
+  ],
+  [
+   "el",
+   "Καλαμπάκα",
+   "Kalampaka"
+  ],
+  [
+   "el",
+   "Δελφοί",
+   "Delfoi"
+  ],
+  [
+   "el",
+   "Ναύπλιο",
+   "Nafplio"
+  ],
+  [
+   "el",
+   "Σπάρτη",
+   "Sparti"
+  ],
+  [
+   "el",
+   "Ολυμπία",
+   "Olympia"
+  ],
+  [
+   "el",
+   "Κόρινθος",
+   "Korinthos"
+  ],
+  [
+   "el",
+   "Αλεξανδρούπολη",
+   "Alexandroupoli"
+  ],
+  [
+   "el",
+   "Ελευθερούπολη",
+   "Eleftheroupoli"
+  ],
+  [
+   "el",
+   "Ευρυτανία",
+   "Evrytania"
+  ],
+  [
+   "el",
+   "Μπάλος",
+   "Balos"
+  ],
+  [
+   "el",
+   "Λαγκαδάς",
+   "Lagkadas"
+  ],
+  [
+   "el",
+   "Ταΰγετος",
+   "Taygetos"
+  ],
+  [
+   "el",
+   "ΘΕΣΣΑΛΟΝΙΚΗ",
+   "THESSALONIKI"
+  ],
+  [
+   "bg",
+   "София",
+   "Sofia"
+  ],
+  [
+   "bg",
+   "Пловдив",
+   "Plovdiv"
+  ],
+  [
+   "bg",
+   "Велико Търново",
+   "Veliko Tarnovo"
+  ],
+  [
+   "bg",
+   "Шумен",
+   "Shumen"
+  ],
+  [
+   "bg",
+   "Враца",
+   "Vratsa"
+  ],
+  [
+   "bg",
+   "Кюстендил",
+   "Kyustendil"
+  ],
+  [
+   "bg",
+   "Смолян",
+   "Smolyan"
+  ],
+  [
+   "bg",
+   "Чепеларе",
+   "Chepelare"
+  ],
+  [
+   "bg",
+   "Кърджали",
+   "Kardzhali"
+  ],
+  [
+   "bg",
+   "Несебър",
+   "Nesebar"
+  ],
+  [
+   "bg",
+   "Поморие",
+   "Pomorie"
+  ],
+  [
+   "bg",
+   "Петрич",
+   "Petrich"
+  ],
+  [
+   "bg",
+   "Ямбол",
+   "Yambol"
+  ],
+  [
+   "bg",
+   "Благоевград",
+   "Blagoevgrad"
+  ],
+  [
+   "bg",
+   "България",
+   "Balgaria"
+  ],
+  [
+   "sr",
+   "Београд",
+   "Beograd"
+  ],
+  [
+   "sr",
+   "Ниш",
+   "Niš"
+  ],
+  [
+   "sr",
+   "Зрењанин",
+   "Zrenjanin"
+  ],
+  [
+   "sr",
+   "Шабац",
+   "Šabac"
+  ],
+  [
+   "sr",
+   "Ваљево",
+   "Valjevo"
+  ],
+  [
+   "sr",
+   "Ужице",
+   "Užice"
+  ],
+  [
+   "sr",
+   "Чачак",
+   "Čačak"
+  ],
+  [
+   "sr",
+   "Крагујевац",
+   "Kragujevac"
+  ],
+  [
+   "sr",
+   "Параћин",
+   "Paraćin"
+  ],
+  [
+   "sr",
+   "Зајечар",
+   "Zaječar"
+  ],
+  [
+   "sr",
+   "Аранђеловац",
+   "Aranđelovac"
+  ],
+  [
+   "sr",
+   "Сјеница",
+   "Sjenica"
+  ],
+  [
+   "sr",
+   "Нови Пазар",
+   "Novi Pazar"
+  ],
+  [
+   "sr",
+   "Џеп",
+   "Džep"
+  ],
+  [
+   "sr",
+   "Љиг",
+   "Ljig"
+  ],
+  [
+   "sr",
+   "ЉИГ",
+   "LJIG"
+  ],
+  [
+   "mk",
+   "Скопје",
+   "Skopje"
+  ],
+  [
+   "mk",
+   "Охрид",
+   "Ohrid"
+  ],
+  [
+   "mk",
+   "Штип",
+   "Štip"
+  ],
+  [
+   "mk",
+   "Кичево",
+   "Kičevo"
+  ],
+  [
+   "mk",
+   "Кочани",
+   "Kočani"
+  ],
+  [
+   "mk",
+   "Крушево",
+   "Kruševo"
+  ],
+  [
+   "mk",
+   "Радовиш",
+   "Radoviš"
+  ],
+  [
+   "mk",
+   "Гевгелија",
+   "Gevgelija"
+  ],
+  [
+   "mk",
+   "Демир Капија",
+   "Demir Kapija"
+  ],
+  [
+   "mk",
+   "Крива Паланка",
+   "Kriva Palanka"
+  ],
+  [
+   "mk",
+   "Ѓорче Петров",
+   "Gjorče Petrov"
+  ],
+  [
+   "mk",
+   "Ќустендил",
+   "Kjustendil"
+  ],
+  [
+   "mk",
+   "Ѕвегор",
+   "Dzvegor"
+  ],
+  [
+   "mk",
+   "Џепчиште",
+   "Džepčište"
+  ],
+  [
+   "mk",
+   "Струга 2",
+   "Struga 2"
+  ],
+  [
+   "sr",
+   "Kraków",
+   "Kraków"
+  ]
  ]
 }

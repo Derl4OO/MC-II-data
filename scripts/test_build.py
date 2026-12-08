@@ -382,6 +382,27 @@ class TranslitTest(unittest.TestCase):
         for text, key in cases:
             self.assertEqual(translit.normalize(text), key, text)
 
+    def test_official(self):
+        """Z-028: Latin as on road signs (ELOT 743, BG 2009, Serbian and Macedonian Latin), same cases in the apps."""
+        import translit
+        cases = translit._TABLE["officialTests"]
+        for lang in ("el", "bg", "sr", "mk"):
+            self.assertGreaterEqual(sum(1 for c in cases if c[0] == lang), 15, lang)
+        for lang, text, latin in cases:
+            self.assertEqual(translit.official(text, lang), latin, text)
+
+    def test_official_without_rules(self):
+        import translit
+        self.assertEqual(translit.official("Ниш", None), "Ниш")
+        self.assertEqual(translit.official("Ниш", "xx"), "Ниш")
+        self.assertTrue(translit.is_latin("Kraków 2"))
+        self.assertFalse(translit.is_latin("Ниш"))
+
+    def test_legacy_key(self):
+        import translit
+        self.assertEqual(translit.legacy_normalize("Łódź"), "odz")
+        self.assertEqual(translit.legacy_normalize("Maßmannstraße"), "ma mannstra e")
+
 
 if __name__ == "__main__":
     unittest.main()

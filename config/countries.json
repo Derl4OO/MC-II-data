@@ -1,5 +1,5 @@
 {
- "_info": "Země dat MotoCesty. Přidat zemi = přidat řádek (id = kód země, geofabrik = cesta na download.geofabrik.de). limits: true jen když jsou v config/limits.json ověřená zákonná pravidla.",
+ "_info": "Země dat MotoCesty. Přidat zemi = přidat řádek (id = kód země, geofabrik = cesta na download.geofabrik.de). limits: true jen když jsou v config/limits.json ověřená zákonná pravidla. translit (Z-028): jazyk úředního přepisu do latinky pro názvy v jiném písmu (sr, mk, bg, el – pravidla v config/translit.json, oddíl official); bez klíče = jen latinka.",
  "countries": [
   {
    "id": "cz",
