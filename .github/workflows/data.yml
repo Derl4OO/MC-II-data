@@ -200,6 +200,7 @@ jobs:
     timeout-minutes: 360
     env:
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       # rclone (remote "r2:") z existujících secrets, nic nového se nezakládá.
       RCLONE_CONFIG_R2_TYPE: s3
       RCLONE_CONFIG_R2_PROVIDER: Cloudflare
@@ -220,32 +221,42 @@ jobs:
         run: mkdir -p site && tar -xf site.tar -C site && rm site.tar
       - name: Nahrání změněných dat do Cloudflare R2
         if: ${{ !inputs.zkouska }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
         run: |
           # F-0691 / Z-027 (1): jen soubory se změněným obsahem – MD5 souboru proti ETag na R2 (u souborů
           # nahraných najednou je ETag = MD5), datum se neporovnává. F-0506: změněná dlaždice stejné velikosti
           # má jiný MD5, takže se nahraje.
           set -o pipefail  # chyba rclone ukončí krok i přes filtr výpisu
           # Z-027 (2): 64 souborů najednou (dřív 10; zdržuje čekání na síť, ne objem), opakování při chybách R2.
+          # Soubory nad 8 MiB nebere rclone vůbec (--max-size), nahraje je aws níže.
           common=(--checksum --fast-list --transfers 64 --checkers 64 --retries 5 --low-level-retries 20
-                  --stats 5m --stats-one-line --stats-log-level NOTICE -v)
+                  --max-size 8191k --stats 5m --stats-one-line --stats-log-level NOTICE -v)
           r2() { rclone "$@" "${common[@]}" 2>&1 | tee -a r2.log | { grep --line-buffered -v -E ': (Copied|Deleted)' || true; }; }
-          # Soubory nad 8 MB dřív nahrál aws po částech: jejich ETag není MD5 a rclone by je porovnal jen
-          # podle velikosti (F-0506) – proto vždy. Je jich jen pár a rclone je nahraje vcelku (pak mají MD5).
-          r2 copy site/v1 "r2:$R2_BUCKET/v1" --min-size 8M --ignore-times
+          # Soubory nad 8 MiB (jen pár adresních souborů) nahraje vždy aws po částech: rclone 1.60 je R2 odmítlo
+          # (ostrý běh 8. 12.: 501 Not Implemented). ETag po částech není MD5, proto se nahrají vždy (F-0506).
+          (cd site/v1 && find . -type f -size +8191k | sed 's|^\./||') > big.txt  # chyba find ukončí krok
+          big=0
+          while IFS= read -r f; do
+            aws s3 cp "site/v1/$f" "s3://$R2_BUCKET/v1/$f" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --only-show-errors
+            big=$((big + 1))
+          done < big.txt
           # Z-027 (2): nejdřív data, meta.json a config.json až nakonec – přerušené nahrání tak neohlásí data,
           # která na R2 ještě nejsou (6. 12. byl nový meta.json na R2 bez silnic a míst).
           r2 copy site/v1 "r2:$R2_BUCKET/v1" --exclude "/meta.json" --exclude "/config.json"
           r2 "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1"
           copied=$(grep -c ': Copied' r2.log || true)
           deleted=$(grep -c ': Deleted' r2.log || true)
-          echo "::notice title=R2::Nahráno $copied změněných souborů, smazáno $deleted ($R2_MODE), $((SECONDS / 60)) min"
+          echo "::notice title=R2::Nahráno $copied změněných souborů + $big nad 8 MB, smazáno $deleted ($R2_MODE), $((SECONDS / 60)) min"
       - name: Zkouška R2 (jen čtení)
         if: ${{ inputs.zkouska }}
         timeout-minutes: 30
         run: |
           set -o pipefail
           # Co by ostrý běh udělal: --dry-run jen čte bucket, nic nezapíše ani nesmaže.
-          rclone "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1" --dry-run --checksum --fast-list --checkers 64 2>&1 \
+          rclone "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1" --dry-run --checksum --fast-list --checkers 64 --max-size 8191k 2>&1 \
             | tee dry.log | { grep -v -E 'Skipped (copy|delete) as --dry-run' || true; }
           python3 - <<'PY'
           import collections, os, re
@@ -256,10 +267,10 @@ jobs:
                   (up if m.group(2) == "copy" else gone).append(m.group(1))
           mb = sum(os.path.getsize(os.path.join("site/v1", p)) for p in up) / 1e6
           total = sum(len(f) for _, _, f in os.walk("site/v1"))
-          big = sum(1 for d, _, f in os.walk("site/v1") for n in f if os.path.getsize(os.path.join(d, n)) >= 8 << 20)
+          big = sum(1 for d, _, f in os.walk("site/v1") for n in f if os.path.getsize(os.path.join(d, n)) > 8191 << 10)
           where = collections.Counter("/".join(p.split("/")[:2]) if p.count("/") > 1 else p.split("/")[0] for p in gone)
           print(f"::notice title=Zkouška R2 – rozdíl::Ostrý běh ({os.environ['R2_MODE']}) by nahrál {len(up)} z {total} souborů "
-                f"({mb:.0f} MB) + {big} souborů nad 8 MB vždy, smazal by {len(gone)}")
+                f"({mb:.0f} MB) + {big} souborů nad 8 MB vždy (aws), smazal by {len(gone)}")
           if gone:  # F-0507: tady se pozná, kdyby mazání bralo celou zemi
               print("::notice title=Zkouška R2 – mazání podle složek::" + ", ".join(f"{k} {v}" for k, v in where.most_common(15)))
           PY
