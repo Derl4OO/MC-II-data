@@ -500,7 +500,8 @@ def build_roads(files, out_dir):
                     # Not split (piece ids and data size stay): town = most of its points in a built-up area,
                     # but never with a posted limit over 60 (a bypass along a retail zone is no village street: it
                     # must keep the sensitive curve threshold – review B1b).
-                    town = None if flags is None else 2 * sum(flags) > len(flags) and (limit is None or limit <= 60)
+                    town = None if flags is None else 2 * sum(flags) > len(flags) and (limit is None or limit <= 60) \
+                        and kind.replace("_link", "") != "motorway"
                     pieces = [(0, len(nodes) - 1, limit, town)]
                 else:
                     # No tag: implied limit, split where the road enters or leaves a built-up area
@@ -508,7 +509,10 @@ def build_roads(files, out_dir):
                     pieces, start = [], 0
                     for i in range(1, len(nodes)):
                         if i == len(nodes) - 1 or flags[i] != flags[start]:
-                            pieces.append((start, i, implied_limit(tags, kind, flags[start], lats[start], lons[start]), flags[start]))
+                            implied = implied_limit(tags, kind, flags[start], lats[start], lons[start])
+                            # Same rule as above: a motorway or a motorroad in a town (CZ 80) is no village street.
+                            pieces.append((start, i, implied, flags[start] and (implied is None or implied <= 60)
+                                           and kind.replace("_link", "") != "motorway"))
                             start = i
                 for k, (a, b, piece_limit, town) in enumerate(pieces):
                     pid = wid if len(pieces) == 1 else wid * 100 + k

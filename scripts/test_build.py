@@ -517,7 +517,7 @@ class TownFlagTest(unittest.TestCase):
         work = tempfile.mkdtemp()
         try:
             build.RULES.clear()
-            build.RULES.update({"urban": 40, "rural": 80, "motorway": 130})  # made-up country (AL-like)
+            build.RULES.update({"urban": 40, "rural": 80, "motorway": 130, "urban_motorway": 80})  # made-up country (AL-like)
             for x in range(12306, 12311):
                 build.URBAN_CELLS.add((x, 53333))
             opl = os.path.join(work, "roads.opl")
@@ -527,6 +527,8 @@ class TownFlagTest(unittest.TestCase):
                 f.write("w12 v1 Thighway=tertiary,maxspeed=50 Nn8x16.0y48.0001,n9x16.001y48.0001,n10x16.002y48.0001\n")
                 f.write("w13 v1 Thighway=residential Nn11x16.1y48.1,n12x16.101y48.1\n")
                 f.write("w14 v1 Thighway=primary,maxspeed=90 Nn13x16.0y48.0001,n14x16.001y48.0001,n15x16.002y48.0001\n")
+                f.write("w15 v1 Thighway=primary,motorroad=yes Nn16x16.0y48.0001,n17x16.001y48.0001,n18x16.002y48.0001\n")
+                f.write("w16 v1 Thighway=motorway Nn19x16.0y48.0001,n20x16.001y48.0001,n21x16.002y48.0001\n")
             build.build_roads([opl], work)
             roads = {}
             for path in os.listdir(os.path.join(work, "roads")):
@@ -537,6 +539,8 @@ class TownFlagTest(unittest.TestCase):
             self.assertEqual(roads[12], (50, True))      # signed 50 in the village
             self.assertEqual(roads[13], (40, True))      # residential street counts as town
             self.assertEqual(roads[14], (90, False))     # 90 through a built-up (retail) area: not a village street
+            self.assertEqual(roads[15][1], False)       # motorroad in a town (urban_motorway 80): not a village street
+            self.assertEqual(roads[16][1], False)       # motorway never
             for limit, town in roads.values():
                 self.assertIsInstance(town, bool)        # JSON true/false (Swift Bool)
         finally:
