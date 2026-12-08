@@ -543,5 +543,31 @@ class TownFlagTest(unittest.TestCase):
             shutil.rmtree(work)
 
 
+class CountriesTest(unittest.TestCase):
+    """Z-013: every country of the data has a valid box; the apps read v1/countries.json."""
+
+    def test_boxes(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "countries.json"), encoding="utf-8") as f:
+            countries = json.load(f)["countries"]
+        for c in countries:
+            s, w, n, e = c["bbox"]
+            self.assertTrue(-90 <= s < n <= 90 and -180 <= w < e <= 180, c["id"])
+
+    def test_published(self):
+        import shutil
+        import tempfile
+        import merge
+        out = tempfile.mkdtemp()
+        try:
+            merge.publish_countries(out)
+            with open(os.path.join(out, "countries.json"), encoding="utf-8") as f:
+                published = json.load(f)["countries"]
+            cz = next(c for c in published if c["id"] == "cz")
+            self.assertEqual(set(cz), {"id", "name", "bbox", "limits"})
+            self.assertEqual(cz["bbox"], [48.5, 12.0, 51.1, 18.9])
+        finally:
+            shutil.rmtree(out)
+
+
 if __name__ == "__main__":
     unittest.main()

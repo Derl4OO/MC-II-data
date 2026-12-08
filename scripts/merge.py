@@ -198,6 +198,17 @@ def home_missing(stats, countries):
     return missing
 
 
+def publish_countries(out):
+    """Z-013: v1/countries.json – the countries of the data with their rough box, so the apps learn new countries
+    (B2) without a new version. Only public keys; the apps ignore keys they do not know."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    config = read_json(os.path.join(here, "..", "config", "countries.json"), {"countries": []})["countries"]
+    keys = ("id", "name", "bbox", "limits", "translit")
+    with open(os.path.join(out, "countries.json"), "w", encoding="utf-8") as f:
+        json.dump({"countries": [{k: c[k] for k in keys if k in c} for c in config]}, f, ensure_ascii=False,
+                  separators=(",", ":"))
+
+
 def main(parts, work, site, pages=None):
     out = os.path.join(site, "v1")
     os.makedirs(out, exist_ok=True)
@@ -299,6 +310,7 @@ def main(parts, work, site, pages=None):
                  "pois": sum(s.get("pois", 0) for s in home)})
     with open(os.path.join(out, "meta.json"), "w") as f:
         json.dump(meta, f, indent=1, ensure_ascii=False)
+    publish_countries(out)
     with open(os.path.join(site, "index.html"), "w", encoding="utf-8") as f:
         f.write("<!doctype html><meta charset=utf-8><title>MotoCesta data</title><h1>MotoCesta data</h1>"
                 "<p>Data © <a href='https://www.openstreetmap.org/copyright'>přispěvatelé OpenStreetMap</a>, ODbL.</p>"

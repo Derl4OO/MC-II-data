@@ -1,118 +1,226 @@
 {
- "_info": "Země dat MotoCesty. Přidat zemi = přidat řádek (id = kód země, geofabrik = cesta na download.geofabrik.de). limits: true jen když jsou v config/limits.json ověřená zákonná pravidla. translit (Z-028): jazyk úředního přepisu do latinky pro názvy v jiném písmu (sr, mk, bg, el – pravidla v config/translit.json, oddíl official); bez klíče = jen latinka. buildings (F-0712): obec i podle hustoty budov tam, kde chybí zakreslená zástavba (delší sestavení; B2 zapne Balkánu).",
+ "_info": "Země dat MotoCesty. Přidat zemi = přidat řádek (id = kód země, geofabrik = cesta na download.geofabrik.de). limits: true jen když jsou v config/limits.json ověřená zákonná pravidla. translit (Z-028): jazyk úředního přepisu do latinky pro názvy v jiném písmu (sr, mk, bg, el – pravidla v config/translit.json, oddíl official); bez klíče = jen latinka. buildings (F-0712): obec i podle hustoty budov tam, kde chybí zakreslená zástavba (delší sestavení; B2 zapne Balkánu). bbox (Z-013): [jih, západ, sever, východ] – podle něj aplikace hledají místa, adresy a radary v okolí; zveřejní se jako v1/countries.json.",
  "countries": [
   {
    "id": "cz",
    "name": "Česko",
    "geofabrik": "europe/czech-republic",
    "limits": true,
-   "buildings": true
+   "buildings": true,
+   "bbox": [
+    48.5,
+    12.0,
+    51.1,
+    18.9
+   ]
   },
   {
    "id": "sk",
    "name": "Slovensko",
    "geofabrik": "europe/slovakia",
    "limits": true,
-   "buildings": true
+   "buildings": true,
+   "bbox": [
+    47.7,
+    16.8,
+    49.7,
+    22.6
+   ]
   },
   {
    "id": "pl",
    "name": "Polsko",
    "geofabrik": "europe/poland",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    49.0,
+    14.1,
+    54.9,
+    24.2
+   ]
   },
   {
    "id": "de",
    "name": "Německo",
    "geofabrik": "europe/germany",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    47.3,
+    5.9,
+    55.1,
+    15.0
+   ]
   },
   {
    "id": "at",
    "name": "Rakousko",
    "geofabrik": "europe/austria",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    46.4,
+    9.5,
+    49.0,
+    17.2
+   ]
   },
   {
    "id": "hu",
    "name": "Maďarsko",
    "geofabrik": "europe/hungary",
    "limits": true,
-   "buildings": true
+   "buildings": true,
+   "bbox": [
+    45.7,
+    16.1,
+    48.6,
+    22.9
+   ]
   },
   {
    "id": "si",
    "name": "Slovinsko",
    "geofabrik": "europe/slovenia",
    "limits": true,
-   "buildings": true
+   "buildings": true,
+   "bbox": [
+    45.4,
+    13.4,
+    46.9,
+    16.6
+   ]
   },
   {
    "id": "hr",
    "name": "Chorvatsko",
    "geofabrik": "europe/croatia",
    "limits": true,
-   "buildings": true
+   "buildings": true,
+   "bbox": [
+    42.4,
+    13.5,
+    46.6,
+    19.5
+   ]
   },
   {
    "id": "ch",
    "name": "Švýcarsko",
    "geofabrik": "europe/switzerland",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    45.8,
+    5.9,
+    47.8,
+    10.5
+   ]
   },
   {
    "id": "li",
    "name": "Lichtenštejnsko",
    "geofabrik": "europe/liechtenstein",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    47.0,
+    9.4,
+    47.3,
+    9.7
+   ]
   },
   {
    "id": "it",
    "name": "Itálie",
    "geofabrik": "europe/italy",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    36.6,
+    6.6,
+    47.1,
+    18.5
+   ]
   },
   {
    "id": "fr",
    "name": "Francie",
    "geofabrik": "europe/france",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    41.3,
+    -5.2,
+    51.1,
+    9.6
+   ]
   },
   {
    "id": "es",
    "name": "Španělsko",
    "geofabrik": "europe/spain",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    36.0,
+    -9.3,
+    43.8,
+    3.3
+   ]
   },
   {
    "id": "pt",
    "name": "Portugalsko",
    "geofabrik": "europe/portugal",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    36.9,
+    -9.6,
+    42.2,
+    -6.2
+   ]
   },
   {
    "id": "ad",
    "name": "Andorra",
    "geofabrik": "europe/andorra",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    42.4,
+    1.4,
+    42.7,
+    1.8
+   ]
   },
   {
    "id": "be",
    "name": "Belgie",
    "geofabrik": "europe/belgium",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    49.5,
+    2.5,
+    51.5,
+    6.4
+   ]
   },
   {
    "id": "nl",
    "name": "Nizozemsko",
    "geofabrik": "europe/netherlands",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    50.7,
+    3.3,
+    53.6,
+    7.2
+   ]
   },
   {
    "id": "lu",
    "name": "Lucembursko",
    "geofabrik": "europe/luxembourg",
-   "limits": true
+   "limits": true,
+   "bbox": [
+    49.4,
+    5.7,
+    50.2,
+    6.5
+   ]
   }
  ]
 }
