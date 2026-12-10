@@ -11,6 +11,7 @@
   <kind>/<cc>.json      the same per country, for the apps' coming update (abroad)
   pois/n/…              name search CZ + SK as before; pois/n/<cc>/… per country for search abroad
   pois/t/…              places by tile, all countries ("near me" works everywhere)
+  places/<letter>.bin   European index of towns (N6b), found by name wherever the rider is
   moto/{z}/{x}/{y}.pbf  map layer: curvy roads and our places, all countries
   style/, config.json, closures/, addr/ (CZ, RÚIAN), meta.json with stats per country
 """
@@ -240,7 +241,7 @@ def main(parts, work, site, pages=None):
             json.dump(result, f, ensure_ascii=False, separators=(",", ":"))
 
     # Places: tiles for everyone, name search CZ + SK as today and per country.
-    all_rows, home_rows = [], []
+    all_rows, home_rows, by_country = [], [], {}
     for cc in countries:
         path = os.path.join(parts, cc, "pois.json.gz")
         if not os.path.exists(path):
@@ -249,10 +250,16 @@ def main(parts, work, site, pages=None):
             rows = json.load(f)
         build.write_pois(rows, out, name_dir=("pois", "n", cc), tiles=False)
         all_rows += rows
+        by_country[cc] = rows
         if cc in HOME:
             home_rows += rows
     build.write_pois(home_rows, out, tiles=False)
     build.write_pois(all_rows, out, name_dir=None, tiles=True)
+    # N6b (F-0821): European index of towns, searched in the phone wherever the rider is.
+    index_places, index_files, index_bytes = build.write_places(by_country, out)
+    print("Rejstřík obcí: %d míst, %d souborů, %.1f MB" % (index_places, index_files, index_bytes / 1e6))
+    if index_bytes > 7e6:
+        print("::warning::Rejstřík obcí má %.1f MB (plán N6b: nejvýš 7 MB)." % (index_bytes / 1e6))
 
     # Map layer: curves + our places of all countries.
     runs, places = [], []
@@ -301,7 +308,8 @@ def main(parts, work, site, pages=None):
 
     size = folder_size(site)
     meta = {"generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "countries": stats,
-            "roadTiles": road_tiles, "mapLayerTiles": tiles, "addresses": addresses, "sizeMB": round(size / 1e6),
+            "roadTiles": road_tiles, "mapLayerTiles": tiles,
+            "placesIndex": {"places": index_places, "files": index_files, "kB": round(index_bytes / 1e3)}, "addresses": addresses, "sizeMB": round(size / 1e6),
             "license": "© OpenStreetMap contributors, ODbL 1.0", "addressLicense": "RÚIAN © ČÚZK, CC BY 4.0"}
     # Kept for today's apps (they read these keys).
     home = [stats.get(cc, {}) for cc in HOME]

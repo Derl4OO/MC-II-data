@@ -762,8 +762,55 @@ def poi_rows(work, tmp_dir, lang=None):
         for other in (original, tags.get("name:cs"), tags.get("name:en"), town_original):
             if other and other != name and other not in others:
                 others.append(other)
-        rows.append([round(lat, 5), round(lon, 5), name, kind, town, tags.get("brand", ""), " | ".join(others)])
+        # 8th field (N6b): the OSM place type, only between the steps of the build (pois.json.gz) – the European
+        # index of towns (write_places) leaves out hamlets by it. Published rows keep their fields (write_pois).
+        rows.append([round(lat, 5), round(lon, 5), name, kind, town, tags.get("brand", ""), " | ".join(others),
+                     tags.get("place", "")])
     return rows
+
+# --- European index of towns (N6b, F-0821): every town of every country, found by name wherever the rider is ---
+INDEX_PLACES = ("city", "town", "village", "suburb")  # no hamlets (Julien 10. 12., plan N6b R1: 3x bigger)
+
+def place_index_rows(rows_by_country):
+    """Rows [lat, lon, name, kind, town, other names, country] of the towns of all countries. A country built before
+    N6b (rows without the place type) gives only its cities, so a kept old build does not bring in hamlets.
+    The same place in two countries' extracts (border) is kept once."""
+    out, seen = [], set()
+    for cc in sorted(rows_by_country):
+        rows = rows_by_country[cc]
+        typed = any(len(r) > 7 for r in rows)
+        for r in rows:
+            if r[3] not in ("city", "village"):
+                continue
+            wanted = (len(r) > 7 and r[7] in INDEX_PLACES) if typed else r[3] == "city"
+            if not wanted:
+                continue
+            key = (r[2], round(r[0], 3), round(r[1], 3))
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append([r[0], r[1], r[2], r[3], r[4], r[6] if len(r) > 6 else "", cc])
+    return out
+
+def write_places(rows_by_country, out_dir):
+    """v1/places/<letter>.bin: the index by the first letter of each word of the name and the other names (search
+    key of config/translit.json, as pois/n). Older apps never ask for it. Returns (places, files, bytes)."""
+    by_letter = defaultdict(list)
+    rows = place_index_rows(rows_by_country)
+    for row in rows:
+        letters = set()
+        for text in [row[2], *row[5].split(" | ")]:
+            letters.update(w[0] for w in translit.normalize(text).split())
+        for letter in letters:
+            by_letter[letter].append(row)
+    folder = os.path.join(out_dir, "places")
+    os.makedirs(folder, exist_ok=True)
+    size = 0
+    for letter, part in by_letter.items():
+        path = os.path.join(folder, f"{letter}.bin")
+        write_bin(path, part)
+        size += os.path.getsize(path)
+    return len(rows), len(by_letter), size
 
 def write_pois(rows, out_dir, name_dir=("pois", "n"), tiles=True):
     """Name index (name_dir/<2 letters>.bin) and, with tiles, pois/t/<x>_<y>.bin. Files keep 5 fields, plus a 6th

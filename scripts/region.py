@@ -7,7 +7,7 @@ Expects <cc>.osm.pbf (Geofabrik) in the current folder. Writes into <out>:
   roads/<x>_<y>.bin   speed limits and road network – for countries with legal rules in config/limits.json
                       ("limits": true in config/countries.json)
   radars.json, fuel.json, sights.json   as in build.py, for this country
-  pois.json.gz        places for search ([lat, lon, name, kind, town, brand])
+  pois.json.gz        places for search ([lat, lon, name, kind, town, brand, other names, place type])
   curves.json.gz      curvy road stretches ([level, [[lon, lat], …]]) for the map layer (moto_tiles.py)
   stats.json          counts, compared with the previous accepted build of the country
   ACCEPTED            only when the counts look sane; otherwise the previous build is kept (copied to <out>)

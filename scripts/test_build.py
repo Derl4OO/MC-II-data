@@ -442,6 +442,45 @@ class TranslitTest(unittest.TestCase):
         finally:
             shutil.rmtree(work)
 
+    def test_places_index_n6b(self):
+        """N6b (F-0821): towns of all countries in v1/places/<letter>.bin, no hamlets, country as 7th field; a country
+        built before N6b (no place type) gives only cities; published pois rows keep their fields."""
+        import shutil
+        import tempfile
+        import merge
+        work = tempfile.mkdtemp()
+        try:
+            with open(os.path.join(work, "pois-xx.opl"), "w", encoding="utf-8") as f:
+                f.write("n1 v1 Tplace=city,name=Lyon x4.83 y45.76\n")
+                f.write("n2 v1 Tplace=hamlet,name=Les%20%Granges x4.9 y45.8\n")
+                f.write("n3 v1 Tplace=suburb,name=Croix-Rousse x4.83 y45.77\n")
+                f.write("n4 v1 Tamenity=cafe,name=Café%20%Lyon x4.84 y45.75\n")
+            fr = build.poi_rows(work, work, None)
+            self.assertEqual({r[2]: r[7] for r in fr}["Les Granges"], "hamlet")
+            with open(os.path.join(work, "pois-xx.opl"), "w", encoding="utf-8") as f:
+                f.write("n5 v1 Tplace=city,name=Београд x20.46 y44.82\n")
+                f.write("n6 v1 Tplace=village,name=Ripanj x20.53 y44.64\n")
+            rs = build.poi_rows(work, work, "sr")
+            old_de = [[48.14, 11.58, "München", "city", "", "", "Mnichov"], [48.2, 11.6, "Kleindorf", "village", "", "", ""]]
+            out = os.path.join(work, "out")
+            places, files, size = build.write_places({"fr": fr, "rs": rs, "de": old_de, "cz": fr[:1]}, out)
+            rows = {r[2]: r for f in os.listdir(os.path.join(out, "places"))
+                    for r in merge.inflate(os.path.join(out, "places", f))}
+            self.assertEqual(set(rows), {"Lyon", "Croix-Rousse", "Beograd", "Ripanj", "München"})  # no hamlet, café, old village
+            self.assertEqual(places, 5)  # Lyon given twice (fr, cz) is kept once
+            self.assertEqual(rows["Lyon"], [45.76, 4.83, "Lyon", "city", "", "", "cz"])
+            self.assertEqual(rows["Beograd"][5:], ["Београд", "rs"])
+            self.assertEqual(rows["München"][5:], ["Mnichov", "de"])
+            names = lambda letter: {r[2] for r in merge.inflate(os.path.join(out, "places", f"{letter}.bin"))}
+            self.assertIn("Croix-Rousse", names("r"))  # every word
+            self.assertIn("München", names("m"))
+            self.assertTrue({"Beograd"} <= names("b"))
+            build.write_pois(fr, out, tiles=False)
+            lyon = [r for r in merge.inflate(os.path.join(out, "pois", "n", "ly.bin")) if r[2] == "Lyon"][0]
+            self.assertEqual(lyon, [45.76, 4.83, "Lyon", "city", ""])  # published row without the place type
+        finally:
+            shutil.rmtree(work)
+
     def test_legacy_key(self):
         import translit
         self.assertEqual(translit.legacy_normalize("Łódź"), "odz")
