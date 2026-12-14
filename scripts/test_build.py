@@ -620,6 +620,14 @@ class SignedTownSplitTest(unittest.TestCase):
             self.assertEqual((roads[20]["limit"], roads[20]["town"]), (limit, town))  # half the points: no majority
         roads = _build_roads_from([self.road("highway=secondary,maxspeed=50", xs + [xs[0]])], cells)
         self.assertEqual(roads[20]["town"], True)  # one point more in the village: majority, 50
+        # The limit: 101 alternating points = 100 pieces are still split, 102 points = 101 pieces stay whole.
+        roads = _build_roads_from([self.road("highway=secondary,maxspeed=60", xs[:101])], cells)
+        self.assertEqual(len(roads), 100)
+        self.assertEqual(max(roads), 2099)
+        self.assertTrue(all(r["limit"] == 60 for r in roads.values()))
+        roads = _build_roads_from([self.road("highway=secondary,maxspeed=60", xs[:102])], cells)
+        self.assertEqual(sorted(roads), [20])
+        self.assertEqual(roads[20]["limit"], 60)
 
 
 class StreetTownTest(unittest.TestCase):
