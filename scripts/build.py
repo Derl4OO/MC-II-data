@@ -495,25 +495,39 @@ def build_roads(files, out_dir):
                 # instead of guessing it from a 50 limit (wrong in AL 40, GR 30 and on a signed 50 outside villages).
                 flags = snap_to_signs([is_urban(URBAN_CELLS, lons[i], lats[i]) for i in range(len(nodes))], lons, lats) \
                     if URBAN_CELLS else None
-                street = kind.replace("_link", "") in ("residential", "living_street")
-                if limit is not None or not URBAN_CELLS or variable_signs(tags):
-                    # Not split (piece ids and data size stay): town = most of its points in a built-up area,
-                    # but never with a posted limit over 60 (a bypass along a retail zone is no village street: it
-                    # must keep the sensitive curve threshold – review B1b).
+                base = kind.replace("_link", "")
+                street = base in ("residential", "living_street")
+                # F-0848: a road with a posted limit is split at the village edge too, when its town flag can differ
+                # along it (limit up to 60, not a motorway; a residential street is town anyway). Before, the whole
+                # piece took the flag of most of its points, so a 60 road leaving a village into bends was "town"
+                # beyond the village (milder curve threshold, curves at turns skipped).
+                whole = not URBAN_CELLS or variable_signs(tags) or \
+                    (limit is not None and (limit > 60 or base == "motorway" or street))
+                if whole:
+                    # Not split: town = most of its points in a built-up area, but never with a posted limit over 60
+                    # (a bypass along a retail zone is no village street: it must keep the sensitive curve threshold –
+                    # review B1b) and never on a motorway.
                     town = None if flags is None else 2 * sum(flags) > len(flags) and (limit is None or limit <= 60) \
-                        and kind.replace("_link", "") != "motorway"
+                        and base != "motorway"
                     pieces = [(0, len(nodes) - 1, limit, town)]
                 else:
-                    # No tag: implied limit, split where the road enters or leaves a built-up area
-                    # (pieces share the node, so the road network stays connected).
+                    # Split where the road enters or leaves a built-up area (pieces share the node, so the road
+                    # network stays connected). A posted limit stays on every piece; without a tag the implied
+                    # limit of the piece (50 in the village, 90 outside).
                     pieces, start = [], 0
                     for i in range(1, len(nodes)):
                         if i == len(nodes) - 1 or flags[i] != flags[start]:
-                            implied = implied_limit(tags, kind, flags[start], lats[start], lons[start])
+                            piece_limit = limit if limit is not None else \
+                                implied_limit(tags, kind, flags[start], lats[start], lons[start])
                             # Same rule as above: a motorway or a motorroad in a town (CZ 80) is no village street.
-                            pieces.append((start, i, implied, flags[start] and (implied is None or implied <= 60)
-                                           and kind.replace("_link", "") != "motorway"))
+                            pieces.append((start, i, piece_limit, flags[start] and (piece_limit is None or piece_limit <= 60)
+                                           and base != "motorway"))
                             start = i
+                    if limit is not None and len(pieces) > 100:
+                        # F-0848: piece ids are wid * 100 + k – more than 100 pieces would take the next road's ids.
+                        # Kept whole then, and town only with most points in a village and at most 50 (a 51–60 road
+                        # stays out of town: the sensitive curve threshold is the safe side).
+                        pieces = [(0, len(nodes) - 1, limit, 2 * sum(flags) > len(flags) and limit <= 50)]
                 for k, (a, b, piece_limit, town) in enumerate(pieces):
                     pid = wid if len(pieces) == 1 else wid * 100 + k
                     piece = {"id": pid, "nodes": [n[0] for n in nodes[a:b + 1]], "lats": lats[a:b + 1], "lons": lons[a:b + 1],
@@ -521,7 +535,9 @@ def build_roads(files, out_dir):
                     if signed:
                         piece["signed"] = True  # JSON true (Swift Bool decodes only true/false)
                     if town is not None:
-                        piece["town"] = bool(town or street)  # JSON true/false; residential streets count as town (as the apps)
+                        # JSON true/false; residential streets count as town (as the apps), but not with a limit
+                        # over 60 (F-0849: same rule as every other road).
+                        piece["town"] = bool(town or (street and (piece_limit is None or piece_limit <= 60)))
                     # Wet road / time of day (apps use it when it rains, from the weather they already load).
                     piece.update(conditional_limits(tags, piece_limit))
                     LIMIT_STATS["none" if piece_limit is None else "signed" if signed else "implied"] += 1

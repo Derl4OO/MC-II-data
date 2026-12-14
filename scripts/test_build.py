@@ -549,6 +549,106 @@ class TownFlagTest(unittest.TestCase):
             shutil.rmtree(work)
 
 
+def _build_roads_from(lines, cells):
+    """Builds the roads of the OPL lines with the given built-up cells; returns {id: road}."""
+    import shutil
+    import tempfile
+    import merge
+    work = tempfile.mkdtemp()
+    try:
+        build.set_country("cz")
+        build.URBAN_CELLS.update(cells)
+        opl = os.path.join(work, "roads.opl")
+        with open(opl, "w", encoding="utf-8") as f:
+            f.write("".join(line + "\n" for line in lines))
+        build.build_roads([opl], work)
+        roads = {}
+        for path in os.listdir(os.path.join(work, "roads")):
+            roads.update({r["id"]: r for r in merge.inflate(os.path.join(work, "roads", path))})
+        return roads
+    finally:
+        build.URBAN_CELLS.clear()
+        build.set_country("cz")
+        shutil.rmtree(work)
+
+
+class SignedTownSplitTest(unittest.TestCase):
+    """F-0848: a road with a posted limit up to 60 is split at the village edge like a road without a tag."""
+    VILLAGE = {(x, 53333) for x in range(12306, 12311)}  # around lon 16.0–16.002, lat 48.0001
+
+    def road(self, tags, xs, wid=20):
+        nodes = ",".join(f"n{wid * 1000 + i}x{x}y48.0001" for i, x in enumerate(xs))
+        return f"w{wid} v1 T{tags} N{nodes}"
+
+    def test_signed_60_leaving_the_village(self):
+        roads = _build_roads_from([self.road("highway=secondary,maxspeed=60", [16.0, 16.002, 16.01, 16.02])],
+                                  self.VILLAGE)
+        self.assertEqual(sorted(roads), [2000, 2001])
+        inside, outside = roads[2000], roads[2001]
+        self.assertEqual((inside["limit"], inside["town"], inside.get("signed")), (60, True, True))
+        self.assertEqual((outside["limit"], outside["town"], outside.get("signed")), (60, False, True))
+        self.assertEqual(inside["nodes"][-1], outside["nodes"][0])  # shared node: the network stays connected
+
+    def test_signed_50_leaving_the_village(self):
+        roads = _build_roads_from([self.road("highway=tertiary,maxspeed=50", [16.0, 16.002, 16.01, 16.02])],
+                                  self.VILLAGE)
+        self.assertEqual((roads[2000]["limit"], roads[2000]["town"]), (50, True))
+        self.assertEqual((roads[2001]["limit"], roads[2001]["town"]), (50, False))  # a limit alone is no village
+
+    def test_not_split(self):
+        roads = _build_roads_from([
+            self.road("highway=secondary,maxspeed=70", [16.0, 16.002, 16.01, 16.02], wid=21),  # over 60
+            self.road("highway=secondary,maxspeed=60", [16.0, 16.001, 16.002], wid=22),       # all in the village
+            self.road("highway=secondary,maxspeed=60", [16.01, 16.02, 16.03], wid=23),        # all outside
+            self.road("highway=motorway", [16.0, 16.002, 16.01, 16.02], wid=24),              # class limit 130
+        ], self.VILLAGE)
+        self.assertEqual(sorted(roads), [21, 22, 23, 24])  # ids unchanged
+        self.assertEqual(roads[21]["town"], False)
+        self.assertEqual(roads[22]["town"], True)
+        self.assertEqual(roads[23]["town"], False)
+        self.assertEqual(roads[24]["town"], False)
+
+    def test_more_than_100_pieces_stay_whole(self):
+        # Built-up cells every 6th cell, the road zigzags in and out ~120 times (ids would collide).
+        cells = {(12306 + 6 * j, 53333) for j in range(60)}
+        xs = []
+        for j in range(60):
+            xs += [round((12306 + 6 * j + 0.5) * 0.0013, 6), round((12306 + 6 * j + 3.5) * 0.0013, 6)]
+        for limit, town in ((60, False), (50, False)):
+            roads = _build_roads_from([self.road(f"highway=secondary,maxspeed={limit}", xs)], cells)
+            self.assertEqual(sorted(roads), [20])
+            self.assertEqual((roads[20]["limit"], roads[20]["town"]), (limit, town))  # half the points: no majority
+        roads = _build_roads_from([self.road("highway=secondary,maxspeed=50", xs + [xs[0]])], cells)
+        self.assertEqual(roads[20]["town"], True)  # one point more in the village: majority, 50
+        # The limit: 101 alternating points = 100 pieces are still split, 102 points = 101 pieces stay whole.
+        roads = _build_roads_from([self.road("highway=secondary,maxspeed=60", xs[:101])], cells)
+        self.assertEqual(len(roads), 100)
+        self.assertEqual(max(roads), 2099)
+        self.assertTrue(all(r["limit"] == 60 for r in roads.values()))
+        roads = _build_roads_from([self.road("highway=secondary,maxspeed=60", xs[:102])], cells)
+        self.assertEqual(sorted(roads), [20])
+        self.assertEqual(roads[20]["limit"], 60)
+
+
+class StreetTownTest(unittest.TestCase):
+    """F-0849: a residential street counts as town, but not with a limit over 60."""
+
+    def test_streets(self):
+        far = "y48.5001"  # no built-up cells there
+        roads = _build_roads_from([
+            f"w30 v1 Thighway=living_street,maxspeed=80 Nn1x16.0{far},n2x16.001{far}",
+            f"w31 v1 Thighway=living_street Nn3x16.0{far},n4x16.001{far}",
+            f"w32 v1 Thighway=residential,maxspeed=70 Nn5x16.0{far},n6x16.001{far}",
+            f"w33 v1 Thighway=residential,maxspeed=50 Nn7x16.0{far},n8x16.001{far}",
+            f"w34 v1 Thighway=residential Nn9x16.0{far},n10x16.001{far}",
+        ], SignedTownSplitTest.VILLAGE)
+        self.assertEqual((roads[30]["limit"], roads[30]["town"]), (80, False))
+        self.assertEqual((roads[31]["limit"], roads[31]["town"]), (20, True))
+        self.assertEqual((roads[32]["limit"], roads[32]["town"]), (70, False))
+        self.assertEqual((roads[33]["limit"], roads[33]["town"]), (50, True))
+        self.assertEqual((roads[34]["limit"], roads[34]["town"]), (50, True))  # implied urban limit, as before
+
+
 class CountriesTest(unittest.TestCase):
     """Z-013: every country of the data has a valid box; the apps read v1/countries.json."""
 
