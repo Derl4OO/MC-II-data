@@ -622,6 +622,25 @@ class SignedTownSplitTest(unittest.TestCase):
         self.assertEqual(roads[20]["town"], True)  # one point more in the village: majority, 50
 
 
+class StreetTownTest(unittest.TestCase):
+    """F-0849: a residential street counts as town, but not with a limit over 60."""
+
+    def test_streets(self):
+        far = "y48.5001"  # no built-up cells there
+        roads = _build_roads_from([
+            f"w30 v1 Thighway=living_street,maxspeed=80 Nn1x16.0{far},n2x16.001{far}",
+            f"w31 v1 Thighway=living_street Nn3x16.0{far},n4x16.001{far}",
+            f"w32 v1 Thighway=residential,maxspeed=70 Nn5x16.0{far},n6x16.001{far}",
+            f"w33 v1 Thighway=residential,maxspeed=50 Nn7x16.0{far},n8x16.001{far}",
+            f"w34 v1 Thighway=residential Nn9x16.0{far},n10x16.001{far}",
+        ], SignedTownSplitTest.VILLAGE)
+        self.assertEqual((roads[30]["limit"], roads[30]["town"]), (80, False))
+        self.assertEqual((roads[31]["limit"], roads[31]["town"]), (20, True))
+        self.assertEqual((roads[32]["limit"], roads[32]["town"]), (70, False))
+        self.assertEqual((roads[33]["limit"], roads[33]["town"]), (50, True))
+        self.assertEqual((roads[34]["limit"], roads[34]["town"]), (50, True))  # implied urban limit, as before
+
+
 class CountriesTest(unittest.TestCase):
     """Z-013: every country of the data has a valid box; the apps read v1/countries.json."""
 

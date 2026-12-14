@@ -535,7 +535,9 @@ def build_roads(files, out_dir):
                     if signed:
                         piece["signed"] = True  # JSON true (Swift Bool decodes only true/false)
                     if town is not None:
-                        piece["town"] = bool(town or street)  # JSON true/false; residential streets count as town (as the apps)
+                        # JSON true/false; residential streets count as town (as the apps), but not with a limit
+                        # over 60 (F-0849: same rule as every other road).
+                        piece["town"] = bool(town or (street and (piece_limit is None or piece_limit <= 60)))
                     # Wet road / time of day (apps use it when it rains, from the weather they already load).
                     piece.update(conditional_limits(tags, piece_limit))
                     LIMIT_STATS["none" if piece_limit is None else "signed" if signed else "implied"] += 1
