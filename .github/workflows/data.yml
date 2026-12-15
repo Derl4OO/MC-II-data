@@ -12,6 +12,10 @@ on:
         description: "Jen zkouška: data sestavit a zkontrolovat, ale nenahrát na R2 ani na web"
         type: boolean
         default: false
+      vypadek:
+        description: "Zkušební výpadek, jen se zkouškou (hr=1 první kolo se nepřipojí, li=2 obě, ad=pad úloha spadne)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -32,6 +36,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Testy skriptů
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Zkušební výpadek jen při zkoušce
+        env:
+          ZKOUSKA: ${{ inputs.zkouska }}
+          VYPADEK: ${{ inputs.vypadek }}
+        run: python3 scripts/rounds.py check
       - id: list
         run: |
           echo "countries=$(python3 -c 'import json; print(json.dumps([{"id": c["id"], "geofabrik": c["geofabrik"]} for c in json.load(open("config/countries.json"))["countries"]]))')" >> "$GITHUB_OUTPUT"
@@ -48,46 +57,58 @@ jobs:
         country: ${{ fromJSON(needs.setup.outputs.countries) }}
     steps:
       - uses: actions/checkout@v4
-      - name: Nástroje
-        run: sudo apt-get update && sudo apt-get install -y osmium-tool
-      - name: Stažení OpenStreetMap (Geofabrik)
-        # F-0507: i při výpadku Geofabriku běží dál – region.py pak převezme minulou přijatou verzi země
-        # (zkouška 3. 12.: Německo, curl kód 7). Bez minulé verze v mezipaměti země v datech chybí: na R2 se
-        # nic nesmaže, chybí-li Česko nebo Slovensko, merge.py nasazení zastaví (F-0688).
-        continue-on-error: true
-        # Opakování až ~25 min (dřív 5× po 30 s ≈ 3 min): 8. 12. CZ, CH a LU vzdaly po 3 min (curl 7).
-        # Zaseknutý pokus (pod 10 kB/s 2 min) se vzdá a zkusí znovu, ať opakování nevyčerpá limit úlohy.
-        run: curl -sSfL --connect-timeout 30 --speed-limit 10000 --speed-time 120 --retry 15 --retry-delay 60 --retry-all-errors -o ${{ matrix.country.id }}.osm.pbf https://download.geofabrik.de/${{ matrix.country.geofabrik }}-latest.osm.pbf
-      - name: Minulá přijatá verze
-        uses: actions/cache/restore@v4
+      - uses: ./.github/actions/zeme
         with:
-          path: accepted/${{ matrix.country.id }}
-          key: country-${{ matrix.country.id }}-${{ github.run_id }}
-          restore-keys: country-${{ matrix.country.id }}-
-      - name: Sestavení země
-        run: python3 scripts/region.py ${{ matrix.country.id }} work out/${{ matrix.country.id }} accepted/${{ matrix.country.id }}
-      - name: Přijatá verze pro příště
-        id: accepted
+          id: ${{ matrix.country.id }}
+          geofabrik: ${{ matrix.country.geofabrik }}
+          kolo: "1"
+          zkouska: ${{ inputs.zkouska }}
+          vypadek: ${{ inputs.vypadek }}
+
+  vyber:
+    # F-0867: země, které se nestáhly nebo jejich úloha nedoběhla, dostanou druhý pokus na novém stroji. Odstup
+    # vznikne sám: čeká se na konec prvního kola (Německo a Francie asi 2 h).
+    needs: [setup, country]
+    if: ${{ !cancelled() && needs.setup.result == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      countries: ${{ steps.list.outputs.countries }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: stav-*
+          path: stav
+          merge-multiple: true
+      - id: list
         run: |
-          if [ -f out/${{ matrix.country.id }}/ACCEPTED ]; then
-            rm -rf accepted/${{ matrix.country.id }} && mkdir -p accepted && cp -r out/${{ matrix.country.id }} accepted/
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          fi
-      # Zálohy jen z main: běhy na jiných větvích (zkoušky) zálohy z main číst umějí, ale jejich vlastní zálohy jsou
-      # vázané na větev, main je použít nemůže a zabíraly by úložiště (10 GB) – 8. 12. tak vytlačily zálohu CZ, CH a LU a ostrý běh neprošel.
-      - if: steps.accepted.outputs.ok == 'true' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+          again=$(python3 scripts/rounds.py second stav)
+          echo "Druhé kolo: $again"
+          echo "countries=$again" >> "$GITHUB_OUTPUT"
+
+  country2:
+    needs: vyber
+    if: ${{ !cancelled() && needs.vyber.result == 'success' && needs.vyber.outputs.countries != '[]' }}
+    name: ${{ matrix.country.id }} (2. pokus)
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        country: ${{ fromJSON(needs.vyber.outputs.countries) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/zeme
         with:
-          path: accepted/${{ matrix.country.id }}
-          key: country-${{ matrix.country.id }}-${{ github.run_id }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: part-${{ matrix.country.id }}
-          path: out/${{ matrix.country.id }}
-          retention-days: 3
+          id: ${{ matrix.country.id }}
+          geofabrik: ${{ matrix.country.geofabrik }}
+          kolo: "2"
+          zkouska: ${{ inputs.zkouska }}
+          vypadek: ${{ inputs.vypadek }}
 
   site:
-    needs: [setup, country]
+    needs: [setup, country, vyber, country2]
     if: ${{ !cancelled() && needs.setup.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -102,10 +123,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: part-*
+          pattern: part*
           path: parts
       - name: Složky zemí
-        run: cd parts && for d in part-*; do mv "$d" "${d#part-}"; done && ls
+        run: python3 scripts/rounds.py join parts && ls parts
       - name: Chybí některá země?
         id: complete
         # F-0507: když job země spadl a nemá artefakt, nahrává se na R2 bez mazání (země zůstane z minula).
@@ -281,7 +302,7 @@ jobs:
   upozorneni:
     # Z-027 (4): když některá úloha spadne, je zrušená nebo překročí čas, přijde issue → e-mail (krok s problems.md
     # v úloze site se při zrušení nespustí). Při zkoušce ne.
-    needs: [setup, country, site, deploy, r2]
+    needs: [setup, country, vyber, country2, site, deploy, r2]
     if: ${{ always() && !inputs.zkouska && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     steps:
@@ -291,6 +312,8 @@ jobs:
           RESULTS: |
             - příprava (setup): ${{ needs.setup.result }}
             - země (country): ${{ needs.country.result }}
+            - výběr pro druhé kolo (vyber): ${{ needs.vyber.result }}
+            - země, druhý pokus (country2): ${{ needs.country2.result }}
             - spojení a sestavení (site): ${{ needs.site.result }}
             - GitHub Pages (deploy): ${{ needs.deploy.result }}
             - Cloudflare R2 (r2): ${{ needs.r2.result }}

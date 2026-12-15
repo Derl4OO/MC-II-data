@@ -27,6 +27,7 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
 import moto_tiles  # noqa: E402
+import rounds  # noqa: E402
 
 HOME = ("cz", "sk")  # what today's apps download as whole files
 
@@ -99,6 +100,10 @@ def read_json(path, default):
         return default
 
 
+# F-0867: a country that was not downloaded used to be reported as "bad data".
+KEPT_WHY = {rounds.NOT_DOWNLOADED: "nestáhla se ze zdroje", rounds.BAD_DATA: "data vypadala špatně"}
+
+
 def report_problems(stats, countries, size, pages_size=0, extra=()):
     """problems.md in the current folder when something needs a look; the workflow then opens a GitHub issue
     (GitHub e-mails the repository owner). Julien 3. 11.: a drop in the data must reach us."""
@@ -107,9 +112,10 @@ def report_problems(stats, countries, size, pages_size=0, extra=()):
     lines = []
     for cc in wanted:
         if cc not in countries:
-            lines.append(f"- **{cc}**: sestavení země selhalo a minulá verze nebyla – země v datech chybí.")
+            lines.append(f"- **{cc}**: nová data nejsou a minulá verze také ne – země v datech chybí.")
         elif stats.get(cc, {}).get("kept"):
-            lines.append(f"- **{cc}**: data vypadala špatně ({'; '.join(stats[cc].get('problems', []))}), zůstává minulá verze.")
+            why = KEPT_WHY.get(stats[cc].get("reason"), KEPT_WHY[rounds.BAD_DATA])
+            lines.append(f"- **{cc}**: {why} ({'; '.join(stats[cc].get('problems', []))}), zůstává minulá verze.")
     if size > 900e6:
         lines.append(f"- Data mají {round(size / 1e6)} MB, limit GitHub Pages je 1 GB – přejít na Cloudflare R2 (zahraniční data se na Pages zkrátila).")
     if pages_size > 990e6:

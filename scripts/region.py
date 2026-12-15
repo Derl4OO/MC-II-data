@@ -3,7 +3,8 @@
 
     python3 scripts/region.py <cc> <work> <out> [<previous>]
 
-Expects <cc>.osm.pbf (Geofabrik) in the current folder. Writes into <out>:
+Expects <cc>.osm.pbf (download.py) in the current folder; without it the country was not downloaded and the previous
+build is kept. Writes stav/<cc>.txt for the second round (rounds.py) and into <out>:
   roads/<x>_<y>.bin   speed limits and road network – for countries with legal rules in config/limits.json
                       ("limits": true in config/countries.json)
   radars.json, fuel.json, sights.json   as in build.py, for this country
@@ -24,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
 import moto_tiles  # noqa: E402
 import osm_addresses  # noqa: E402
+import rounds  # noqa: E402
 
 CHECKED = ("pois", "sights", "fuel", "curvesKm", "roads", "addresses", "cams", "urbanCells")
 DROP = 0.6  # a count below 60 % of the previous build means broken input data
@@ -119,11 +121,36 @@ def none_share(stats):
     return limits.get("none", 0) / total if total else None
 
 
+def keep_previous(previous_dir, out, reason, problems):
+    """The previous accepted build instead of a new one, marked in stats.json (merge.py reports it)."""
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(previous_dir, out)
+    with open(os.path.join(out, "stats.json"), encoding="utf-8") as f:
+        kept = json.load(f)
+    kept.update({"kept": True, "reason": reason, "problems": problems})
+    with open(os.path.join(out, "stats.json"), "w", encoding="utf-8") as f:
+        json.dump(kept, f, ensure_ascii=False)
+    if os.path.exists(os.path.join(out, "ACCEPTED")):
+        os.remove(os.path.join(out, "ACCEPTED"))
+
+
 def main(cc, work, out, previous_dir=None):
     previous = None
     if previous_dir and os.path.exists(os.path.join(previous_dir, "stats.json")):
         with open(os.path.join(previous_dir, "stats.json"), encoding="utf-8") as f:
             previous = json.load(f)
+    if not os.path.exists(f"{cc}.osm.pbf"):  # F-0867: not downloaded is not "bad data"
+        rounds.write_state(cc, rounds.NOT_DOWNLOADED)
+        second = os.environ.get("KOLO") == "2"
+        tries = "ani na druhý pokus" if second else "druhý pokus neproběhl"
+        if previous is None:
+            print(f"::warning::{cc}: nestaženo a minulá verze není.")
+            if second:
+                sys.exit(f"{cc}: nestaženo")
+            return
+        print(f"::warning::{cc}: nestaženo – {'zůstává minulá verze' if second else 'zkusí to druhé kolo'}.")
+        keep_previous(previous_dir, out, rounds.NOT_DOWNLOADED, [tries])
+        return
     try:
         stats = run(cc, work, out)
         problems = sane(stats, previous)
@@ -131,25 +158,19 @@ def main(cc, work, out, previous_dir=None):
         stats, problems = {"country": cc}, [f"chyba: {error}"]
     if problems and previous is not None:
         print(f"::warning::{cc}: data vypadají špatně ({'; '.join(problems)}) – zůstává minulá verze.")
-        shutil.rmtree(out, ignore_errors=True)
-        shutil.copytree(previous_dir, out)
-        with open(os.path.join(out, "stats.json"), encoding="utf-8") as f:
-            kept = json.load(f)
-        kept["kept"] = True
-        kept["problems"] = problems
-        with open(os.path.join(out, "stats.json"), "w", encoding="utf-8") as f:
-            json.dump(kept, f, ensure_ascii=False)
-        if os.path.exists(os.path.join(out, "ACCEPTED")):
-            os.remove(os.path.join(out, "ACCEPTED"))
+        rounds.write_state(cc, rounds.BAD_DATA)
+        keep_previous(previous_dir, out, rounds.BAD_DATA, problems)
         return
     if problems:
         print(f"::warning::{cc}: {'; '.join(problems)} (bez minulé verze k porovnání)")
         if any(p.startswith("chyba") for p in problems):
+            rounds.write_state(cc, rounds.BAD_DATA)
             sys.exit(f"{cc}: sestavení selhalo")
     with open(os.path.join(out, "stats.json"), "w", encoding="utf-8") as f:
         json.dump(stats, f, ensure_ascii=False)
     with open(os.path.join(out, "ACCEPTED"), "w") as f:
         f.write("ok")
+    rounds.write_state(cc, rounds.DONE)
     print(json.dumps(stats, ensure_ascii=False))
 
 
