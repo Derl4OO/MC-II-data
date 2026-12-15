@@ -192,7 +192,9 @@ jobs:
         # Z-027 (3): až po artefaktu pro Pages a bez vlivu na něj – když se tohle nepovede, Pages se nasadí
         # a úloha r2 neproběhne (upozornění pošle úloha upozorneni). parts/ a work/ už nejsou potřeba (místo na disku).
         continue-on-error: true
+        # F-0816: „fail“ předem, „true“ až po zabalení (platí poslední zápis) – úloha upozorneni tak o chybě ví.
         run: |
+          echo "r2=fail" >> "$GITHUB_OUTPUT"
           rm -rf parts work
           tar -cf site.tar -C site v1
           echo "r2=true" >> "$GITHUB_OUTPUT"
@@ -319,7 +321,8 @@ jobs:
       || contains(fromJSON('["failure", "cancelled"]'), needs.vyber.result)
       || contains(fromJSON('["failure", "cancelled"]'), needs.site.result)
       || contains(fromJSON('["failure", "cancelled"]'), needs.deploy.result)
-      || contains(fromJSON('["failure", "cancelled"]'), needs.r2.result)) }}
+      || contains(fromJSON('["failure", "cancelled"]'), needs.r2.result)
+      || needs.site.outputs.r2 == 'fail') }}
     runs-on: ubuntu-latest
     steps:
       - name: Upozornění – běh nedoběhl (GitHub issue → e-mail)
@@ -333,6 +336,7 @@ jobs:
             - spojení a sestavení (site): ${{ needs.site.result }}
             - GitHub Pages (deploy): ${{ needs.deploy.result }}
             - Cloudflare R2 (r2): ${{ needs.r2.result }}
+            - zabalení dat pro R2 (true = v pořádku, fail = nepovedlo se): ${{ needs.site.outputs.r2 }}
         run: |
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           {
