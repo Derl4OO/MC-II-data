@@ -157,7 +157,7 @@ jobs:
       - name: Adresy RÚIAN pro příště
         # F-0520: když RÚIAN příště selže, převezmou se tyto.
         # Jen z main (viz zálohy zemí).
-        if: ${{ hashFiles('ruian-prev/FRESH') != '' && github.ref == 'refs/heads/main' }}
+        if: ${{ hashFiles('ruian-prev/FRESH') != '' && github.ref == 'refs/heads/main' && !inputs.zkouska }}
         uses: actions/cache/save@v4
         with:
           path: ruian-prev
