@@ -22,6 +22,7 @@ permissions:
   pages: write
   id-token: write
   issues: write
+  actions: read   # F-0509: zálohy zemí z minulých běhů (backup.py)
 
 concurrency:
   group: pages
@@ -127,6 +128,11 @@ jobs:
           path: parts
       - name: Složky zemí
         run: python3 scripts/rounds.py join parts && ls parts
+      - name: Země bez výsledku ze zálohy
+        # F-0509: úloha spadla v obou kolech – převezme se minulá verze, ať země nezmizí ze společných souborů.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/backup.py fill parts
       - name: Chybí některá země?
         id: complete
         # F-0507: když job země spadl a nemá artefakt, nahrává se na R2 bez mazání (země zůstane z minula).

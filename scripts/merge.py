@@ -101,7 +101,8 @@ def read_json(path, default):
 
 
 # F-0867: a country that was not downloaded used to be reported as "bad data".
-KEPT_WHY = {rounds.NOT_DOWNLOADED: "nestáhla se ze zdroje", rounds.BAD_DATA: "data vypadala špatně"}
+KEPT_WHY = {rounds.NOT_DOWNLOADED: "nestáhla se ze zdroje", rounds.BAD_DATA: "data vypadala špatně",
+            rounds.NOTHING: "úloha země nedoběhla"}
 
 
 def report_problems(stats, countries, size, pages_size=0, extra=()):

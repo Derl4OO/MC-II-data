@@ -17,6 +17,7 @@ import shutil
 import sys
 
 DONE, NOT_DOWNLOADED, BAD_DATA = "hotovo", "nestazeno", "spatna-data"
+NOTHING = "neodevzdala"  # not a state: the country handed over nothing and backup.py filled it in
 CRASH = "pad"
 
 

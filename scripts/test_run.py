@@ -12,9 +12,11 @@ import sys
 import tempfile
 import threading
 import unittest
+import zipfile
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import backup  # noqa: E402
 import download  # noqa: E402
 import merge  # noqa: E402
 import region  # noqa: E402
@@ -276,6 +278,72 @@ class RegionStateTest(InFolder):
         self.assertTrue(os.path.exists("out/hr/ACCEPTED"))
 
 
+def artifact(number, created, branch="main", expired=False, fork=False, name="minula-hr"):
+    return {"id": number, "name": name, "expired": expired, "created_at": created,
+            "workflow_run": {"head_branch": branch, "repository_id": 1, "head_repository_id": 2 if fork else 1}}
+
+
+class BackupTest(InFolder):
+    """F-0509: the last accepted build survives more than the 7 days of the cache."""
+
+    def github(self, artifacts, files=(("stats.json", '{"country": "hr", "fuel": 900}'), ("ACCEPTED", "ok"))):
+        def api(path, output):
+            if path.startswith("?name="):
+                wanted = path[6:].split("&")[0]
+                output.write(json.dumps({"artifacts": [a for a in artifacts if a["name"] == wanted]}).encode())
+            else:
+                self.assertEqual(path, "/7/zip")
+                with zipfile.ZipFile(output, "w") as z:
+                    for name, text in files:
+                        z.writestr(name, text)
+        patch = mock.patch.object(backup, "api", side_effect=api)
+        self.addCleanup(patch.stop)
+        return patch.start()
+
+    def test_choose(self):
+        listed = [artifact(1, "2026-12-07T01:00:00Z"), artifact(7, "2026-12-14T01:00:00Z"),
+                  artifact(2, "2026-12-21T01:00:00Z", expired=True), artifact(3, "2026-12-21T01:00:00Z", branch="fix/x"),
+                  artifact(4, "2026-12-21T01:00:00Z", fork=True), artifact(5, "2026-12-21T01:00:00Z", name="minula-cz")]
+        self.assertEqual(backup.choose(listed, "minula-hr")["id"], 7)
+        self.assertIsNone(backup.choose(listed[2:], "minula-hr"))
+        self.assertIsNone(backup.choose([], "minula-hr"))
+
+    def test_restore(self):
+        self.github([artifact(7, "2026-12-14T01:00:00Z")])
+        backup.main("restore", "hr", "accepted/hr")
+        self.assertEqual(sorted(os.listdir("accepted/hr")), ["ACCEPTED", "stats.json"])
+        self.assertEqual(os.listdir("."), ["accepted"])
+
+    def test_cache_first(self):
+        call = self.github([artifact(7, "2026-12-14T01:00:00Z")])
+        os.makedirs("accepted/hr")
+        with open("accepted/hr/stats.json", "w") as f:
+            f.write("{}")
+        backup.main("restore", "hr", "accepted/hr")
+        call.assert_not_called()
+
+    def test_none_or_broken(self):
+        self.github([])
+        backup.main("restore", "hr", "accepted/hr")
+        self.github([artifact(7, "2026-12-14T01:00:00Z")], files=(("other", "x"),))
+        backup.main("restore", "hr", "accepted/hr")
+        with mock.patch.object(backup, "api", side_effect=OSError("gh")):
+            backup.main("restore", "hr", "accepted/hr")
+        self.assertEqual(os.listdir("."), [])
+
+    def test_fill(self):
+        self.github([artifact(7, "2026-12-14T01:00:00Z")])
+        for c in rounds.countries():
+            if c["id"] not in ("hr", "li"):
+                os.makedirs(os.path.join("parts", c["id"]))
+        backup.main("fill", "parts")
+        self.assertFalse(os.path.exists("parts/li"))  # no backup: still missing, merge.py decides
+        self.assertEqual(os.listdir("parts/cz"), [])  # handed over: untouched
+        with open("parts/hr/stats.json") as f:
+            stats = json.load(f)
+        self.assertEqual((stats["kept"], stats["reason"], stats["fuel"]), (True, rounds.NOTHING, 900))
+
+
 class ReportTest(InFolder):
     def report(self, changed):
         names = [c["id"] for c in rounds.countries()]
@@ -293,9 +361,11 @@ class ReportTest(InFolder):
     def test_reasons(self):
         text = self.report({
             "si": {"kept": True, "reason": "nestazeno", "problems": ["ani na druhý pokus"]},
+            "ad": {"kept": True, "reason": rounds.NOTHING, "problems": ["záloha z minulých běhů"]},
             "hu": {"kept": True, "reason": "spatna-data", "problems": ["fuel: 10 (minule 900)"]},
         })
         self.assertIn("**si**: nestáhla se ze zdroje (ani na druhý pokus), zůstává minulá verze", text)
+        self.assertIn("**ad**: úloha země nedoběhla (záloha z minulých běhů), zůstává minulá verze", text)
         self.assertIn("**hu**: data vypadala špatně (fuel: 10 (minule 900)), zůstává minulá verze", text)
 
 
