@@ -212,7 +212,7 @@ def live_countries():
     here = os.path.dirname(os.path.abspath(__file__))
     url = read_json(os.path.join(here, "..", "config", "app.json"), {}).get("data", {}).get("url", "")
     try:
-        text = subprocess.run(["curl", "-sSfL", "--max-time", "60", "--retry", "3", "--retry-all-errors", url + "meta.json"],
+        text = subprocess.run(["curl", "-sSfL", "--max-time", "60", "--retry", "3", "--retry-all-errors", url + f"meta.json?t={int(time.time())}"],
                               stdout=subprocess.PIPE, check=True).stdout
         return set(json.loads(text)["countries"])
     except Exception as error:  # noqa: BLE001
