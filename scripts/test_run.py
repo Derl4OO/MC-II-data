@@ -191,6 +191,20 @@ class RoundsTest(InFolder):
             with open(os.path.join("parts", cc, "f")) as f:
                 self.assertEqual(f.read(), text)
 
+    def test_join_fresh_is_not_replaced_by_previous(self):
+        for name, stats in (("part-cz", {"n": 1}), ("part2-cz", {"n": 2, "kept": True}),
+                            ("part-sk", {"n": 1, "kept": True}), ("part2-sk", {"n": 2, "kept": True}),
+                            ("part-hr", {"n": 1, "kept": True}), ("part2-hr", {"n": 2})):
+            os.makedirs(os.path.join("parts", name))
+            with open(os.path.join("parts", name, "stats.json"), "w") as f:
+                json.dump(stats, f)
+        rounds.join("parts")
+        got = {}
+        for cc in os.listdir("parts"):
+            with open(os.path.join("parts", cc, "stats.json")) as f:
+                got[cc] = json.load(f)["n"]
+        self.assertEqual(got, {"cz": 1, "sk": 2, "hr": 2})
+
     def test_outage_text(self):
         self.assertEqual(rounds.parse_outages(" cz=1  sk=pad ", ["cz", "sk"]), {"cz": "1", "sk": "pad"})
         self.assertEqual(rounds.parse_outages("", ["cz"]), {})

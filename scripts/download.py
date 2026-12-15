@@ -93,6 +93,8 @@ def download(target, latest, limit=LIMIT, retries=RETRIES, pause=PAUSE):
             if bad_sums >= BAD_SUMS:
                 break
         else:
+            if code == 33:  # the server can not continue a file: from the beginning next time
+                remove(part)
             reason = "nepodařilo se připojit (curl 7)" if code == 7 else f"curl {code}"
         failures = 0 if size_of(part) > before else failures + 1
         if failures > retries:

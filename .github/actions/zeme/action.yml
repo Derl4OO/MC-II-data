@@ -82,6 +82,7 @@ runs:
       with:
         name: ${{ inputs.kolo == '2' && 'part2' || 'part' }}-${{ inputs.id }}
         path: out/${{ inputs.id }}
+        overwrite: true   # „Re-run failed jobs“ ve stejném běhu
         retention-days: 3
     # Až po odevzdání dat: bez štítku dostane země druhý pokus.
     - if: ${{ !cancelled() && inputs.kolo != '2' }}
@@ -90,6 +91,7 @@ runs:
         name: stav-${{ inputs.id }}
         path: stav/${{ inputs.id }}.txt
         if-no-files-found: ignore
+        overwrite: true
         retention-days: 3
     - if: steps.accepted.outputs.backup == 'true' && github.ref == 'refs/heads/main' && inputs.zkouska != 'true'
       continue-on-error: true

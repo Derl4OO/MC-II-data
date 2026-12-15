@@ -71,14 +71,28 @@ def second_round(folder, known):
     return again
 
 
+def kept(folder):
+    """True when the country handed over its previous build (or nothing readable)."""
+    try:
+        with open(os.path.join(folder, "stats.json"), encoding="utf-8") as f:
+            return bool(json.load(f).get("kept"))
+    except (OSError, ValueError):
+        return True
+
+
 def join(parts):
+    """The second round wins, except its previous build over a fresh one of the first round (the first round was fine,
+    only its state did not get through)."""
     os.makedirs(parts, exist_ok=True)
     for prefix in ("part-", "part2-"):
         for name in sorted(os.listdir(parts)):
             if name.startswith(prefix):
-                target = os.path.join(parts, name[len(prefix):])
+                source, target = os.path.join(parts, name), os.path.join(parts, name[len(prefix):])
+                if os.path.isdir(target) and kept(source) and not kept(target):
+                    shutil.rmtree(source)
+                    continue
                 shutil.rmtree(target, ignore_errors=True)
-                os.rename(os.path.join(parts, name), target)
+                os.rename(source, target)
 
 
 def main(command, *args):
