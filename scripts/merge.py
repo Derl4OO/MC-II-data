@@ -20,6 +20,7 @@ import gzip
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 import zlib
@@ -206,6 +207,27 @@ def home_missing(stats, countries):
     return missing
 
 
+def live_countries():
+    """Countries on the server now (v1/meta.json on R2), None when it can not be read."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    url = read_json(os.path.join(here, "..", "config", "app.json"), {}).get("data", {}).get("url", "")
+    try:
+        text = subprocess.run(["curl", "-sSfL", "--max-time", "60", "--retry", "3", "--retry-all-errors", url + "meta.json"],
+                              stdout=subprocess.PIPE, check=True).stdout
+        return set(json.loads(text)["countries"])
+    except Exception as error:  # noqa: BLE001
+        print("::warning::Data na serveru se nepodařilo přečíst:", error)
+        return None
+
+
+def would_vanish(wanted, countries, live):
+    """D5 (Julien 15. 12., R3): a country without new data and without a backup, which is on the server now, stops the
+    deploy. Deleting nothing is not enough: places/, pois/t/, moto/ and the road tiles on borders are common to all
+    countries and would be replaced by files without it. A new country is not on the server yet, so it does not stop
+    the others; an unreadable server counts as having it."""
+    return [cc for cc in wanted if cc not in countries and (live is None or cc in live)]
+
+
 def publish_countries(out):
     """Z-013: v1/countries.json – the countries of the data with their rough box, so the apps learn new countries
     (B2) without a new version. Only public keys; the apps ignore keys they do not know."""
@@ -301,6 +323,9 @@ def main(parts, work, site, pages=None):
     if not os.path.exists(os.path.join(out, "style", "day.json")) and not any(p.startswith("styl mapy") for p in fatal):
         fatal.append("styl mapy chybí (v1/style/day.json)")
     fatal += home_missing(stats, countries)
+    wanted = [c["id"] for c in rounds.countries() if c["id"] not in HOME]  # HOME is in home_missing
+    if any(cc not in countries for cc in wanted):
+        fatal += [f"data země {cc.upper()} (nová ani minulá)" for cc in would_vanish(wanted, countries, live_countries())]
     addresses = 0
     try:
         import ruian

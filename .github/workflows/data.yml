@@ -135,7 +135,8 @@ jobs:
         run: python3 scripts/backup.py fill parts
       - name: Chybí některá země?
         id: complete
-        # F-0507: když job země spadl a nemá artefakt, nahrává se na R2 bez mazání (země zůstane z minula).
+        # F-0507: chybí-li země i po druhém kole a bez zálohy, nahrává se na R2 bez mazání. Týká se jen nové země:
+        # když už na serveru je, merge.py nasazení zastaví (D5, R3).
         run: |
           missing=$(python3 -c 'import json,os; print(" ".join(c["id"] for c in json.load(open("config/countries.json"))["countries"] if not os.path.isdir("parts/" + c["id"])))')
           if [ -n "$missing" ]; then
@@ -207,7 +208,9 @@ jobs:
   deploy:
     # Z-027 (3): GitHub Pages hned po sestavení, nezávisle na nahrání do R2.
     needs: site
-    if: ${{ !inputs.zkouska }}
+    # D5-N1: bez !cancelled() by GitHub úlohu přeskočil, když spadla kterákoli země (běh 49348502383) nebo druhé kolo
+    # nebylo potřeba. O tom, jestli je co nasadit, rozhoduje úloha site.
+    if: ${{ !cancelled() && needs.site.result == 'success' && !inputs.zkouska }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -220,7 +223,7 @@ jobs:
     # Z-027 (3): nahrání do Cloudflare R2 ve vlastní úloze – když selže nebo nestihne čas, Pages už jsou nasazené.
     needs: site
     # Při zkoušce jen čte (krok „Zkouška R2“), ostrá data na R2 nemění.
-    if: ${{ needs.site.outputs.r2 == 'true' }}
+    if: ${{ !cancelled() && needs.site.result == 'success' && needs.site.outputs.r2 == 'true' }}
     runs-on: ubuntu-latest
     # Z-027 (2): nejvyšší limit úlohy na GitHubu (6 h). Co se nestihne, nahraje příští běh (co už na R2 je, přeskočí);
     # dokud je artefakt site uložený (2 dny), jde v Actions spustit znovu jen tahle úloha („Re-run failed jobs“).
@@ -309,7 +312,14 @@ jobs:
     # Z-027 (4): když některá úloha spadne, je zrušená nebo překročí čas, přijde issue → e-mail (krok s problems.md
     # v úloze site se při zrušení nespustí). Při zkoušce ne.
     needs: [setup, country, vyber, country2, site, deploy, r2]
-    if: ${{ always() && !inputs.zkouska && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    # Spadlá země sama o sobě ne: zachrání ji druhé kolo, nebo ji popíše problems.md z úlohy site.
+    if: >-
+      ${{ always() && !inputs.zkouska && (cancelled()
+      || contains(fromJSON('["failure", "cancelled"]'), needs.setup.result)
+      || contains(fromJSON('["failure", "cancelled"]'), needs.vyber.result)
+      || contains(fromJSON('["failure", "cancelled"]'), needs.site.result)
+      || contains(fromJSON('["failure", "cancelled"]'), needs.deploy.result)
+      || contains(fromJSON('["failure", "cancelled"]'), needs.r2.result)) }}
     runs-on: ubuntu-latest
     steps:
       - name: Upozornění – běh nedoběhl (GitHub issue → e-mail)

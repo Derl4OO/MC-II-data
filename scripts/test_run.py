@@ -344,6 +344,49 @@ class BackupTest(InFolder):
         self.assertEqual((stats["kept"], stats["reason"], stats["fuel"]), (True, rounds.NOTHING, 900))
 
 
+class VanishTest(InFolder):
+    """D5-N1 / R3: what stops the deploy when a country has neither new data nor a backup."""
+
+    def test_rule(self):
+        wanted, live = ["de", "fr", "gr"], {"de", "fr"}
+        self.assertEqual(merge.would_vanish(wanted, ["de", "fr", "gr"], live), [])
+        self.assertEqual(merge.would_vanish(wanted, ["de", "gr"], live), ["fr"])  # on the server: stop
+        self.assertEqual(merge.would_vanish(wanted, ["de", "fr"], live), [])  # new country: others go on
+        self.assertEqual(merge.would_vanish(wanted, ["de", "fr"], None), ["gr"])  # unknown server: stop
+
+    def merge(self, missing, live):
+        for c in rounds.countries():
+            if c["id"] not in missing:
+                os.makedirs(os.path.join("parts", c["id"]))
+                with open(os.path.join("parts", c["id"], "stats.json"), "w") as f:
+                    json.dump({"country": c["id"], "roads": 5, "fuel": 5, "cams": 5}, f)
+        modules = {"map_style": mock.Mock(main=lambda out: (os.makedirs(out + "/style"), open(out + "/style/day.json", "w").close())),
+                   "closures": mock.Mock(), "ruian": mock.Mock(build_addresses=lambda work, out: (1, 1, 1))}
+        with mock.patch.dict(sys.modules, modules), mock.patch.object(merge, "live_countries", return_value=live) as asked:
+            try:
+                merge.main("parts", "work", "site")
+                return "ok", asked.called
+            except SystemExit as error:
+                return str(error), asked.called
+
+    def test_complete(self):
+        self.assertEqual(self.merge([], {"fr"}), ("ok", False))
+        self.assertFalse(os.path.exists("problems.md"))
+
+    def test_lost_country_stops(self):
+        self.assertIn("FR", self.merge(["fr"], {"cz", "fr"})[0])
+        with open("problems.md", encoding="utf-8") as f:
+            self.assertIn("**fr**: nová data nejsou a minulá verze také ne", f.read())
+
+    def test_new_country_does_not_stop(self):
+        self.assertEqual(self.merge(["li"], {"cz", "fr"})[0], "ok")
+        with open("problems.md", encoding="utf-8") as f:
+            self.assertIn("**li**", f.read())
+
+    def test_home_country_always_stops(self):
+        self.assertIn("SK", self.merge(["sk"], {"fr"})[0])  # F-0688
+
+
 class ReportTest(InFolder):
     def report(self, changed):
         names = [c["id"] for c in rounds.countries()]
