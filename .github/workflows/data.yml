@@ -245,6 +245,7 @@ jobs:
       # a při jakékoli chybě mazání vynechá).
       R2_MODE: ${{ needs.site.outputs.complete == 'true' && 'sync' || 'copy' }}
     steps:
+      - uses: actions/checkout@v4  # scripts/
       - name: Nástroje (rclone)
         run: sudo apt-get update && sudo apt-get install -y rclone && rclone version
       - uses: actions/download-artifact@v4
@@ -283,38 +284,9 @@ jobs:
           # která na R2 ještě nejsou (6. 12. byl nový meta.json na R2 bez silnic a míst).
           r2 copy site/v1 "r2:$R2_BUCKET/v1" --exclude "/meta.json" --exclude "/config.json"
           r2 "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1"
-          copied=$(grep -c ': Copied' r2.log || true)
-          deleted=$(grep -c ': Deleted' r2.log || true)
-          echo "::notice title=R2::Nahráno $copied změněných souborů + $big nad 8 MB, smazáno $deleted ($R2_MODE), $((SECONDS / 60)) min"
-      - name: Vzorek výpisu rclone (F-0825, jen složky na tomto stroji)
-        # Proč poznámka hlásí „Nahráno 0“: stejné volby jako při ostrém nahrání, ale ze složky do složky, na R2 se nesahá.
-        # Skutečný počet: 300 nových, pak 100 změněných, 50 smazaných.
-        if: ${{ inputs.zkouska }}
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          mkdir -p vzorek && cd vzorek && rm -rf a b r2.log
-          mkdir -p a/roads && for i in $(seq 300); do head -c $((i * 50)) /dev/urandom > "a/roads/$i.bin"; done
-          common=(--checksum --fast-list --transfers 64 --checkers 64 --retries 5 --low-level-retries 20
-                  --max-size 8191k --stats 5m --stats-one-line --stats-log-level NOTICE -v)
-          r2() { rclone "$@" "${common[@]}" 2>&1 | tee -a r2.log | { grep --line-buffered -v -E ': (Copied|Deleted)' || true; }; }
-          r2 copy a b
-          for i in $(seq 100); do head -c $((i * 50)) /dev/urandom > "a/roads/$i.bin"; done
-          for i in $(seq 251 300); do rm "a/roads/$i.bin"; done
-          r2 sync a b
-          rclone version > verze.txt
-          copied=$(grep -c ': Copied' r2.log || true)
-          deleted=$(grep -c ': Deleted' r2.log || true)
-          echo "::notice title=Vzorek rclone (F-0825)::grep: Copied $copied (má být 400), Deleted $deleted (má být 50), řádků $(wc -l < r2.log)"
-      - if: ${{ !cancelled() && inputs.zkouska }}
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: vzorek-rclone
-          path: |
-            vzorek/r2.log
-            vzorek/verze.txt
-          retention-days: 14
+          # F-0825: R2 na dotaz po nahrání odpoví 501, proto počítá skript, ne grep.
+          counts=$(python3 scripts/r2_report.py r2.log)
+          echo "::notice title=R2::R2 ($R2_MODE): $counts, k tomu $big nad 8 MB, $((SECONDS / 60)) min"
       - name: Zkouška R2 (jen čtení)
         if: ${{ inputs.zkouska }}
         timeout-minutes: 30
@@ -323,6 +295,7 @@ jobs:
           # Co by ostrý běh udělal: --dry-run jen čte bucket, nic nezapíše ani nesmaže.
           rclone "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1" --dry-run --checksum --fast-list --checkers 64 --max-size 8191k 2>&1 \
             | tee dry.log | { grep -v -E 'Skipped (copy|delete) as --dry-run' || true; }
+          python3 scripts/r2_report.py dry.log > /dev/null  # F-0825: počítadlo ostrého běhu je tu a spustí se
           python3 - <<'PY'
           import collections, os, re
           up, gone = [], []

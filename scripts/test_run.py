@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import backup  # noqa: E402
 import download  # noqa: E402
 import merge  # noqa: E402
+import r2_report  # noqa: E402
 import region  # noqa: E402
 import rounds  # noqa: E402
 
@@ -424,6 +425,44 @@ class ReportTest(InFolder):
         self.assertIn("**si**: nestáhla se ze zdroje (ani na druhý pokus), zůstává minulá verze", text)
         self.assertIn("**ad**: úloha země nedoběhla (záloha z minulých běhů), zůstává minulá verze", text)
         self.assertIn("**hu**: data vypadala špatně (fuel: 10 (minule 900)), zůstává minulá verze", text)
+
+
+class R2ReportTest(unittest.TestCase):
+    """F-0825, lines taken from real outputs of rclone 1.60.1."""
+
+    def count(self, text):
+        return r2_report.count(text.strip().splitlines(keepends=True))
+
+    def test_folder_to_folder(self):  # trial 49636355524
+        self.assertEqual(self.count("""
+<5>NOTICE: Config file "/home/runner/.config/rclone/rclone.conf" not found - using defaults
+<6>INFO  : roads/10.bin: Copied (new)
+<6>INFO  : roads/12.bin: Copied (new)
+<5>NOTICE:     2.153 MiB / 2.153 MiB, 100%, 0 B/s, ETA -
+<6>INFO  : roads/10.bin: Copied (replaced existing)
+<6>INFO  : roads/286.bin: Deleted
+"""), (2, 0, 1))
+
+    def test_upload_to_r2(self):  # live run 49478012632, reported as 0 uploaded
+        self.assertEqual(self.count("""
+<3>ERROR : roads/99_875.bin: Failed to copy: NotImplemented: Not Implemented
+\tstatus code: 501, request id: , host id: 
+<3>ERROR : roads/9_847.bin: Failed to copy: NotImplemented: Not Implemented
+\tstatus code: 501, request id: , host id: 
+<3>ERROR : Attempt 1/5 failed with 50160 errors and: NotImplemented: Not Implemented
+\tstatus code: 501, request id: , host id: 
+<6>INFO  : There was nothing to transfer
+<3>ERROR : Attempt 2/5 succeeded
+<3>ERROR : meta.json: Failed to copy: NotImplemented: Not Implemented
+<3>ERROR : S3 bucket *** path v1: not deleting files as there were IO errors
+<6>INFO  : roads/1_1.bin: Deleted
+"""), (3, 3, 1))
+
+    def test_copied_on_the_second_attempt_counts_once(self):
+        self.assertEqual(self.count("""
+<3>ERROR : a.bin: Failed to copy: connection reset
+<6>INFO  : a.bin: Copied (new)
+"""), (1, 0, 0))
 
 
 if __name__ == "__main__":
