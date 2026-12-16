@@ -29,7 +29,7 @@ runs:
       run: python3 scripts/rounds.py crash ${{ inputs.id }}
     - name: Nástroje
       shell: bash
-      run: sudo apt-get update && sudo apt-get install -y osmium-tool
+      run: bash scripts/tools.sh osmium-tool
     - name: Stažení OpenStreetMap (Geofabrik)
       # F-0507: i když se země nestáhne, běží dál – region.py převezme minulou přijatou verzi a zemi zkusí
       # druhé kolo na novém stroji (F-0867: stroj, který Geofabrik odmítl, neuspěl ani na 15 pokusů).

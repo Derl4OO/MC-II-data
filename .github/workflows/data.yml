@@ -247,7 +247,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4  # scripts/
       - name: Nástroje (rclone)
-        run: sudo apt-get update && sudo apt-get install -y rclone && rclone version
+        run: bash scripts/tools.sh rclone && rclone version
       - uses: actions/download-artifact@v4
         with:
           name: site

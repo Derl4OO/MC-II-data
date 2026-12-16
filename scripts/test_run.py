@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -425,6 +426,26 @@ class ReportTest(InFolder):
         self.assertIn("**si**: nestáhla se ze zdroje (ani na druhý pokus), zůstává minulá verze", text)
         self.assertIn("**ad**: úloha země nedoběhla (záloha z minulých běhů), zůstává minulá verze", text)
         self.assertIn("**hu**: data vypadala špatně (fuel: 10 (minule 900)), zůstává minulá verze", text)
+
+
+class ToolsTest(InFolder):
+    """F-0867: a package source we do not need must not end the job."""
+
+    def install(self, update, install):
+        with open("sudo", "w", encoding="utf-8") as f:
+            f.write(f'#!/bin/sh\necho "$2" >> calls\n[ "$2" = update ] && exit {update}\nexit {install}\n')
+        os.chmod("sudo", 0o755)
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools.sh")
+        env = dict(os.environ, PATH=f"{self.folder}:{os.environ['PATH']}", TOOLS_WAIT="0")
+        code = subprocess.run(["bash", script, "rclone"], env=env, capture_output=True).returncode
+        with open("calls", encoding="utf-8") as f:
+            return code, f.read().split()
+
+    def test_source_down(self):
+        self.assertEqual(self.install(100, 0), (0, ["update", "install"]))
+
+    def test_install_fails(self):
+        self.assertEqual(self.install(0, 100), (1, ["update", "install"] * 3))
 
 
 class R2ReportTest(unittest.TestCase):
