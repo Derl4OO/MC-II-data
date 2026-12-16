@@ -49,7 +49,10 @@ jobs:
   country:
     needs: setup
     name: ${{ matrix.country.id }}
-    runs-on: ubuntu-latest
+    # F-0867: ne ubuntu-latest. Asi pětina těch strojů je z cloudu AWS a ten Geofabrik odmítá (Connection refused na všech
+    # serverech, 16 z 18 úloh; z Azure 0 ze 76). Měření 49843075626 (16. 12.): tenhle typ byl 20× z 20 z Azure. Cloud je
+    # v logu úlohy na řádku „Cloud:“; kdyby tu bylo AWS a země se nestahovaly, změřit typy znovu.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 330
     strategy:
       fail-fast: false
@@ -92,7 +95,7 @@ jobs:
     needs: vyber
     if: ${{ !cancelled() && needs.vyber.result == 'success' && needs.vyber.outputs.countries != '[]' }}
     name: ${{ matrix.country.id }} (2. pokus)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm   # jako první kolo
     timeout-minutes: 330
     strategy:
       fail-fast: false

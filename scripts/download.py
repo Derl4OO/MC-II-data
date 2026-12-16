@@ -21,7 +21,7 @@ import rounds  # noqa: E402
 
 SOURCE = "https://download.geofabrik.de"
 CLOSED = "http://127.0.0.1:9"  # nothing listens here: curl ends with 7 as when Geofabrik refuses the machine
-LIMIT = 3 * 3600  # s for the whole download; the longest usual one is France, 106 min
+LIMIT = 4 * 3600  # s for the whole download; France took 106–165 min. With the build (33 min) it fits the job limit, 330
 RETRIES = 15  # in a row without a single new byte
 PAUSE = 60  # s between attempts
 BAD_SUMS = 3  # whole files with a wrong MD5
