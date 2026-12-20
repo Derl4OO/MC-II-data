@@ -1,0 +1,103 @@
+# Jedna země dat: stažení, sestavení, odevzdání. Stejné kroky pro první i druhé kolo (F-0867, data.yml).
+name: Země
+description: Stáhne a sestaví jednu zemi
+inputs:
+  id:
+    description: Kód země
+    required: true
+  geofabrik:
+    description: Cesta na download.geofabrik.de
+    required: true
+  kolo:
+    description: "1 = první kolo, 2 = druhý pokus na novém stroji"
+    required: true
+  zkouska:
+    description: "true = jen zkouška, nic se neukládá do záloh"
+    default: "false"
+  vypadek:
+    description: Zkušební výpadek (rounds.py), jen při zkoušce
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Zkušební pád úlohy
+      shell: bash
+      env:
+        ZKOUSKA: ${{ inputs.zkouska }}
+        VYPADEK: ${{ inputs.vypadek }}
+        KOLO: ${{ inputs.kolo }}
+      run: python3 scripts/rounds.py crash ${{ inputs.id }}
+    - name: Nástroje
+      shell: bash
+      run: bash scripts/tools.sh osmium-tool
+    - name: Stažení OpenStreetMap (Geofabrik)
+      # F-0507: i když se země nestáhne, běží dál – region.py převezme minulou přijatou verzi a zemi zkusí
+      # druhé kolo na novém stroji (F-0867: stroj, který Geofabrik odmítl, neuspěl ani na 15 pokusů).
+      # Opakování, časový strop a kontrolní součet jsou v download.py.
+      continue-on-error: true
+      shell: bash
+      env:
+        ZKOUSKA: ${{ inputs.zkouska }}
+        VYPADEK: ${{ inputs.vypadek }}
+        KOLO: ${{ inputs.kolo }}
+      run: python3 scripts/download.py ${{ inputs.id }} ${{ inputs.geofabrik }}
+    - name: Minulá přijatá verze
+      uses: actions/cache/restore@v4
+      with:
+        path: accepted/${{ inputs.id }}
+        key: country-${{ inputs.id }}-${{ github.run_id }}
+        restore-keys: country-${{ inputs.id }}-
+    - name: Záloha z minulých běhů, když rychlá záloha (cache) zmizela
+      # F-0509: cache GitHub maže po 7 dnech bez použití, běh je jednou za 7 dní.
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 scripts/backup.py restore ${{ inputs.id }} accepted/${{ inputs.id }}
+    - name: Sestavení země
+      shell: bash
+      env:
+        KOLO: ${{ inputs.kolo }}
+      run: python3 scripts/region.py ${{ inputs.id }} work out/${{ inputs.id }} accepted/${{ inputs.id }}
+    - name: Přijatá verze pro příště
+      id: accepted
+      shell: bash
+      run: |
+        if [ -f out/${{ inputs.id }}/ACCEPTED ]; then
+          rm -rf accepted/${{ inputs.id }} && mkdir -p accepted && cp -r out/${{ inputs.id }} accepted/
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+        fi
+        # F-0509: zálohu na 30 dní odevzdá kolo, které zemi uzavřelo – i když zůstala minulá verze (obnoví se tím lhůta).
+        if [ -f accepted/${{ inputs.id }}/stats.json ] && { [ "${{ inputs.kolo }}" = "2" ] || [ "$(cat stav/${{ inputs.id }}.txt)" != "nestazeno" ]; }; then
+          echo "backup=true" >> "$GITHUB_OUTPUT"
+        fi
+    # Zálohy jen z main a nikdy při zkoušce: běhy na jiných větvích zálohy z main číst umějí, ale jejich vlastní
+    # jsou vázané na větev a zabíraly by úložiště (10 GB) – 8. 12. tak vytlačily zálohu CZ, CH a LU a ostrý běh neprošel.
+    - if: steps.accepted.outputs.ok == 'true' && github.ref == 'refs/heads/main' && inputs.zkouska != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: accepted/${{ inputs.id }}
+        key: country-${{ inputs.id }}-${{ github.run_id }}
+    # Jiné jméno pro každé kolo: výsledek prvního kola druhé neblokuje, přednost má druhé (rounds.py join).
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.kolo == '2' && 'part2' || 'part' }}-${{ inputs.id }}
+        path: out/${{ inputs.id }}
+        overwrite: true   # „Re-run failed jobs“ ve stejném běhu
+        retention-days: 3
+    # Až po odevzdání dat: bez štítku dostane země druhý pokus.
+    - if: ${{ !cancelled() && inputs.kolo != '2' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: stav-${{ inputs.id }}
+        path: stav/${{ inputs.id }}.txt
+        if-no-files-found: ignore
+        overwrite: true
+        retention-days: 3
+    - if: steps.accepted.outputs.backup == 'true' && github.ref == 'refs/heads/main' && inputs.zkouska != 'true'
+      continue-on-error: true
+      uses: actions/upload-artifact@v4
+      with:
+        name: minula-${{ inputs.id }}
+        path: accepted/${{ inputs.id }}
+        overwrite: true
+        retention-days: 30

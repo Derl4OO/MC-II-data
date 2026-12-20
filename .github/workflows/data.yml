@@ -12,12 +12,17 @@ on:
         description: "Jen zkouška: data sestavit a zkontrolovat, ale nenahrát na R2 ani na web"
         type: boolean
         default: false
+      vypadek:
+        description: "Zkušební výpadek, jen se zkouškou (hr=1 první kolo se nepřipojí, li=2 obě, ad=pad úloha spadne)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
   pages: write
   id-token: write
   issues: write
+  actions: read   # F-0509: zálohy zemí z minulých běhů (backup.py)
 
 concurrency:
   group: pages
@@ -32,6 +37,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Testy skriptů
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Zkušební výpadek jen při zkoušce
+        env:
+          ZKOUSKA: ${{ inputs.zkouska }}
+          VYPADEK: ${{ inputs.vypadek }}
+        run: python3 scripts/rounds.py check
       - id: list
         run: |
           echo "countries=$(python3 -c 'import json; print(json.dumps([{"id": c["id"], "geofabrik": c["geofabrik"]} for c in json.load(open("config/countries.json"))["countries"]]))')" >> "$GITHUB_OUTPUT"
@@ -39,7 +49,10 @@ jobs:
   country:
     needs: setup
     name: ${{ matrix.country.id }}
-    runs-on: ubuntu-latest
+    # F-0867: ne ubuntu-latest. Asi pětina těch strojů je z cloudu AWS a ten Geofabrik odmítá (Connection refused na všech
+    # serverech, 16 z 18 úloh; z Azure 0 ze 76). Měření 49843075626 (16. 12.): tenhle typ byl 20× z 20 z Azure. Cloud je
+    # v logu úlohy na řádku „Cloud:“; kdyby tu bylo AWS a země se nestahovaly, změřit typy znovu.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 330
     strategy:
       fail-fast: false
@@ -48,46 +61,59 @@ jobs:
         country: ${{ fromJSON(needs.setup.outputs.countries) }}
     steps:
       - uses: actions/checkout@v4
-      - name: Nástroje
-        run: sudo apt-get update && sudo apt-get install -y osmium-tool
-      - name: Stažení OpenStreetMap (Geofabrik)
-        # F-0507: i při výpadku Geofabriku běží dál – region.py pak převezme minulou přijatou verzi země
-        # (zkouška 3. 12.: Německo, curl kód 7). Bez minulé verze v mezipaměti země v datech chybí: na R2 se
-        # nic nesmaže, chybí-li Česko nebo Slovensko, merge.py nasazení zastaví (F-0688).
-        continue-on-error: true
-        # Opakování až ~25 min (dřív 5× po 30 s ≈ 3 min): 8. 12. CZ, CH a LU vzdaly po 3 min (curl 7).
-        # Zaseknutý pokus (pod 10 kB/s 2 min) se vzdá a zkusí znovu, ať opakování nevyčerpá limit úlohy.
-        run: curl -sSfL --connect-timeout 30 --speed-limit 10000 --speed-time 120 --retry 15 --retry-delay 60 --retry-all-errors -o ${{ matrix.country.id }}.osm.pbf https://download.geofabrik.de/${{ matrix.country.geofabrik }}-latest.osm.pbf
-      - name: Minulá přijatá verze
-        uses: actions/cache/restore@v4
+      - uses: ./.github/actions/zeme
         with:
-          path: accepted/${{ matrix.country.id }}
-          key: country-${{ matrix.country.id }}-${{ github.run_id }}
-          restore-keys: country-${{ matrix.country.id }}-
-      - name: Sestavení země
-        run: python3 scripts/region.py ${{ matrix.country.id }} work out/${{ matrix.country.id }} accepted/${{ matrix.country.id }}
-      - name: Přijatá verze pro příště
-        id: accepted
+          id: ${{ matrix.country.id }}
+          geofabrik: ${{ matrix.country.geofabrik }}
+          kolo: "1"
+          zkouska: ${{ inputs.zkouska }}
+          vypadek: ${{ inputs.vypadek }}
+
+  vyber:
+    # F-0867: země, které se nestáhly nebo jejich úloha nedoběhla, dostanou druhý pokus na novém stroji. Odstup
+    # vznikne sám: čeká se na konec prvního kola (Německo a Francie asi 2 h).
+    needs: [setup, country]
+    if: ${{ !cancelled() && needs.setup.result == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      countries: ${{ steps.list.outputs.countries }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        continue-on-error: true   # žádný štítek = druhý pokus pro všechny země
+        with:
+          pattern: stav-*
+          path: stav
+          merge-multiple: true
+      - id: list
         run: |
-          if [ -f out/${{ matrix.country.id }}/ACCEPTED ]; then
-            rm -rf accepted/${{ matrix.country.id }} && mkdir -p accepted && cp -r out/${{ matrix.country.id }} accepted/
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          fi
-      # Zálohy jen z main: běhy na jiných větvích (zkoušky) zálohy z main číst umějí, ale jejich vlastní zálohy jsou
-      # vázané na větev, main je použít nemůže a zabíraly by úložiště (10 GB) – 8. 12. tak vytlačily zálohu CZ, CH a LU a ostrý běh neprošel.
-      - if: steps.accepted.outputs.ok == 'true' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+          again=$(python3 scripts/rounds.py second stav)
+          echo "Druhé kolo: $again"
+          echo "countries=$again" >> "$GITHUB_OUTPUT"
+
+  country2:
+    needs: vyber
+    if: ${{ !cancelled() && needs.vyber.result == 'success' && needs.vyber.outputs.countries != '[]' }}
+    name: ${{ matrix.country.id }} (2. pokus)
+    runs-on: ubuntu-24.04-arm   # jako první kolo
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        country: ${{ fromJSON(needs.vyber.outputs.countries) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/zeme
         with:
-          path: accepted/${{ matrix.country.id }}
-          key: country-${{ matrix.country.id }}-${{ github.run_id }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: part-${{ matrix.country.id }}
-          path: out/${{ matrix.country.id }}
-          retention-days: 3
+          id: ${{ matrix.country.id }}
+          geofabrik: ${{ matrix.country.geofabrik }}
+          kolo: "2"
+          zkouska: ${{ inputs.zkouska }}
+          vypadek: ${{ inputs.vypadek }}
 
   site:
-    needs: [setup, country]
+    needs: [setup, country, vyber, country2]
     if: ${{ !cancelled() && needs.setup.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -102,13 +128,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: part-*
+          pattern: part*
           path: parts
       - name: Složky zemí
-        run: cd parts && for d in part-*; do mv "$d" "${d#part-}"; done && ls
+        run: python3 scripts/rounds.py join parts && ls parts
+      - name: Země bez výsledku ze zálohy
+        # F-0509: úloha spadla v obou kolech – převezme se minulá verze, ať země nezmizí ze společných souborů.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/backup.py fill parts
       - name: Chybí některá země?
         id: complete
-        # F-0507: když job země spadl a nemá artefakt, nahrává se na R2 bez mazání (země zůstane z minula).
+        # F-0507: chybí-li země i po druhém kole a bez zálohy, nahrává se na R2 bez mazání. Týká se jen nové země:
+        # když už na serveru je, merge.py nasazení zastaví (D5, R3).
         run: |
           missing=$(python3 -c 'import json,os; print(" ".join(c["id"] for c in json.load(open("config/countries.json"))["countries"] if not os.path.isdir("parts/" + c["id"])))')
           if [ -n "$missing" ]; then
@@ -128,7 +160,7 @@ jobs:
       - name: Adresy RÚIAN pro příště
         # F-0520: když RÚIAN příště selže, převezmou se tyto.
         # Jen z main (viz zálohy zemí).
-        if: ${{ hashFiles('ruian-prev/FRESH') != '' && github.ref == 'refs/heads/main' }}
+        if: ${{ hashFiles('ruian-prev/FRESH') != '' && github.ref == 'refs/heads/main' && !inputs.zkouska }}
         uses: actions/cache/save@v4
         with:
           path: ruian-prev
@@ -164,7 +196,9 @@ jobs:
         # Z-027 (3): až po artefaktu pro Pages a bez vlivu na něj – když se tohle nepovede, Pages se nasadí
         # a úloha r2 neproběhne (upozornění pošle úloha upozorneni). parts/ a work/ už nejsou potřeba (místo na disku).
         continue-on-error: true
+        # F-0816: „fail“ předem, „true“ až po zabalení (platí poslední zápis) – úloha upozorneni tak o chybě ví.
         run: |
+          echo "r2=fail" >> "$GITHUB_OUTPUT"
           rm -rf parts work
           tar -cf site.tar -C site v1
           echo "r2=true" >> "$GITHUB_OUTPUT"
@@ -180,7 +214,9 @@ jobs:
   deploy:
     # Z-027 (3): GitHub Pages hned po sestavení, nezávisle na nahrání do R2.
     needs: site
-    if: ${{ !inputs.zkouska }}
+    # D5-N1: bez !cancelled() by GitHub úlohu přeskočil, když spadla kterákoli země (běh 49348502383) nebo druhé kolo
+    # nebylo potřeba. O tom, jestli je co nasadit, rozhoduje úloha site.
+    if: ${{ !cancelled() && needs.site.result == 'success' && !inputs.zkouska }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -193,7 +229,7 @@ jobs:
     # Z-027 (3): nahrání do Cloudflare R2 ve vlastní úloze – když selže nebo nestihne čas, Pages už jsou nasazené.
     needs: site
     # Při zkoušce jen čte (krok „Zkouška R2“), ostrá data na R2 nemění.
-    if: ${{ needs.site.outputs.r2 == 'true' }}
+    if: ${{ !cancelled() && needs.site.result == 'success' && needs.site.outputs.r2 == 'true' }}
     runs-on: ubuntu-latest
     # Z-027 (2): nejvyšší limit úlohy na GitHubu (6 h). Co se nestihne, nahraje příští běh (co už na R2 je, přeskočí);
     # dokud je artefakt site uložený (2 dny), jde v Actions spustit znovu jen tahle úloha („Re-run failed jobs“).
@@ -212,8 +248,9 @@ jobs:
       # a při jakékoli chybě mazání vynechá).
       R2_MODE: ${{ needs.site.outputs.complete == 'true' && 'sync' || 'copy' }}
     steps:
+      - uses: actions/checkout@v4  # scripts/
       - name: Nástroje (rclone)
-        run: sudo apt-get update && sudo apt-get install -y rclone && rclone version
+        run: bash scripts/tools.sh rclone && rclone version
       - uses: actions/download-artifact@v4
         with:
           name: site
@@ -250,9 +287,9 @@ jobs:
           # která na R2 ještě nejsou (6. 12. byl nový meta.json na R2 bez silnic a míst).
           r2 copy site/v1 "r2:$R2_BUCKET/v1" --exclude "/meta.json" --exclude "/config.json"
           r2 "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1"
-          copied=$(grep -c ': Copied' r2.log || true)
-          deleted=$(grep -c ': Deleted' r2.log || true)
-          echo "::notice title=R2::Nahráno $copied změněných souborů + $big nad 8 MB, smazáno $deleted ($R2_MODE), $((SECONDS / 60)) min"
+          # F-0825: R2 na dotaz po nahrání odpoví 501, proto počítá skript, ne grep.
+          counts=$(python3 scripts/r2_report.py r2.log)
+          echo "::notice title=R2::R2 ($R2_MODE): $counts, k tomu $big nad 8 MB, $((SECONDS / 60)) min"
       - name: Zkouška R2 (jen čtení)
         if: ${{ inputs.zkouska }}
         timeout-minutes: 30
@@ -261,6 +298,7 @@ jobs:
           # Co by ostrý běh udělal: --dry-run jen čte bucket, nic nezapíše ani nesmaže.
           rclone "$R2_MODE" site/v1 "r2:$R2_BUCKET/v1" --dry-run --checksum --fast-list --checkers 64 --max-size 8191k 2>&1 \
             | tee dry.log | { grep -v -E 'Skipped (copy|delete) as --dry-run' || true; }
+          python3 scripts/r2_report.py dry.log > /dev/null  # F-0825: počítadlo ostrého běhu je tu a spustí se
           python3 - <<'PY'
           import collections, os, re
           up, gone = [], []
@@ -281,8 +319,16 @@ jobs:
   upozorneni:
     # Z-027 (4): když některá úloha spadne, je zrušená nebo překročí čas, přijde issue → e-mail (krok s problems.md
     # v úloze site se při zrušení nespustí). Při zkoušce ne.
-    needs: [setup, country, site, deploy, r2]
-    if: ${{ always() && !inputs.zkouska && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    needs: [setup, country, vyber, country2, site, deploy, r2]
+    # Spadlá země sama o sobě ne: zachrání ji druhé kolo, nebo ji popíše problems.md z úlohy site.
+    if: >-
+      ${{ always() && !inputs.zkouska && (cancelled()
+      || contains(fromJSON('["failure", "cancelled"]'), needs.setup.result)
+      || contains(fromJSON('["failure", "cancelled"]'), needs.vyber.result)
+      || contains(fromJSON('["failure", "cancelled"]'), needs.site.result)
+      || contains(fromJSON('["failure", "cancelled"]'), needs.deploy.result)
+      || contains(fromJSON('["failure", "cancelled"]'), needs.r2.result)
+      || needs.site.outputs.r2 == 'fail') }}
     runs-on: ubuntu-latest
     steps:
       - name: Upozornění – běh nedoběhl (GitHub issue → e-mail)
@@ -291,9 +337,12 @@ jobs:
           RESULTS: |
             - příprava (setup): ${{ needs.setup.result }}
             - země (country): ${{ needs.country.result }}
+            - výběr pro druhé kolo (vyber): ${{ needs.vyber.result }}
+            - země, druhý pokus (country2): ${{ needs.country2.result }}
             - spojení a sestavení (site): ${{ needs.site.result }}
             - GitHub Pages (deploy): ${{ needs.deploy.result }}
             - Cloudflare R2 (r2): ${{ needs.r2.result }}
+            - zabalení dat pro R2 (true = v pořádku, fail = nepovedlo se): ${{ needs.site.outputs.r2 }}
         run: |
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           {

@@ -20,6 +20,7 @@ import gzip
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 import zlib
@@ -27,6 +28,7 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
 import moto_tiles  # noqa: E402
+import rounds  # noqa: E402
 
 HOME = ("cz", "sk")  # what today's apps download as whole files
 
@@ -99,6 +101,11 @@ def read_json(path, default):
         return default
 
 
+# F-0867: a country that was not downloaded used to be reported as "bad data".
+KEPT_WHY = {rounds.NOT_DOWNLOADED: "nestáhla se ze zdroje", rounds.BAD_DATA: "data vypadala špatně",
+            rounds.NOTHING: "úloha země nedoběhla"}
+
+
 def report_problems(stats, countries, size, pages_size=0, extra=()):
     """problems.md in the current folder when something needs a look; the workflow then opens a GitHub issue
     (GitHub e-mails the repository owner). Julien 3. 11.: a drop in the data must reach us."""
@@ -107,9 +114,10 @@ def report_problems(stats, countries, size, pages_size=0, extra=()):
     lines = []
     for cc in wanted:
         if cc not in countries:
-            lines.append(f"- **{cc}**: sestavení země selhalo a minulá verze nebyla – země v datech chybí.")
+            lines.append(f"- **{cc}**: nová data nejsou a minulá verze také ne – země v datech chybí.")
         elif stats.get(cc, {}).get("kept"):
-            lines.append(f"- **{cc}**: data vypadala špatně ({'; '.join(stats[cc].get('problems', []))}), zůstává minulá verze.")
+            why = KEPT_WHY.get(stats[cc].get("reason"), KEPT_WHY[rounds.BAD_DATA])
+            lines.append(f"- **{cc}**: {why} ({'; '.join(stats[cc].get('problems', []))}), zůstává minulá verze.")
     if size > 900e6:
         lines.append(f"- Data mají {round(size / 1e6)} MB, limit GitHub Pages je 1 GB – přejít na Cloudflare R2 (zahraniční data se na Pages zkrátila).")
     if pages_size > 990e6:
@@ -197,6 +205,27 @@ def home_missing(stats, countries):
     if sum(stats.get(cc, {}).get("cams", 0) for cc in HOME) == 0:
         missing.append("radary v Česku a na Slovensku (0)")
     return missing
+
+
+def live_countries():
+    """Countries on the server now (v1/meta.json on R2), None when it can not be read."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    url = read_json(os.path.join(here, "..", "config", "app.json"), {}).get("data", {}).get("url", "")
+    try:
+        text = subprocess.run(["curl", "-sSfL", "--max-time", "60", "--retry", "3", "--retry-all-errors", url + f"meta.json?t={int(time.time())}"],
+                              stdout=subprocess.PIPE, check=True).stdout
+        return set(json.loads(text)["countries"])
+    except Exception as error:  # noqa: BLE001
+        print("::warning::Data na serveru se nepodařilo přečíst:", error)
+        return None
+
+
+def would_vanish(wanted, countries, live):
+    """D5 (Julien 15. 12., R3): a country without new data and without a backup, which is on the server now, stops the
+    deploy. Deleting nothing is not enough: places/, pois/t/, moto/ and the road tiles on borders are common to all
+    countries and would be replaced by files without it. A new country is not on the server yet, so it does not stop
+    the others; an unreadable server counts as having it."""
+    return [cc for cc in wanted if cc not in countries and (live is None or cc in live)]
 
 
 def publish_countries(out):
@@ -294,6 +323,9 @@ def main(parts, work, site, pages=None):
     if not os.path.exists(os.path.join(out, "style", "day.json")) and not any(p.startswith("styl mapy") for p in fatal):
         fatal.append("styl mapy chybí (v1/style/day.json)")
     fatal += home_missing(stats, countries)
+    wanted = [c["id"] for c in rounds.countries() if c["id"] not in HOME]  # HOME is in home_missing
+    if any(cc not in countries for cc in wanted):
+        fatal += [f"data země {cc.upper()} (nová ani minulá)" for cc in would_vanish(wanted, countries, live_countries())]
     addresses = 0
     try:
         import ruian
