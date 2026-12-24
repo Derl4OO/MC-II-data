@@ -7,7 +7,8 @@
 
 <parts>/<cc>/ are the countries. Output <site>/v1/ keeps the paths the apps already use:
   roads/…               countries with verified limits (tiles on a border are joined)
-  radars.json, fuel.json, sights.json   CZ + SK as before (the apps download these whole)
+  radars.json, fuel.json, sights.json   CZ + SK as before (the apps download these whole); radars also say the state of
+                        OSM (osmTimestamp) and the license
   <kind>/<cc>.json      the same per country, for the apps' coming update (abroad)
   pois/n/…              name search CZ + SK as before; pois/n/<cc>/… per country for search abroad
   pois/t/…              places by tile, all countries ("near me" works everywhere)
@@ -31,6 +32,7 @@ import moto_tiles  # noqa: E402
 import rounds  # noqa: E402
 
 HOME = ("cz", "sk")  # what today's apps download as whole files
+LICENSE = "© OpenStreetMap contributors, ODbL 1.0"
 
 
 def inflate(path):
@@ -239,6 +241,14 @@ def publish_countries(out):
                   separators=(",", ":"))
 
 
+def radar_info(stats, countries):
+    """F-0716: how old the cameras are and their license. A kept country has the date of its kept build in its
+    stats.json. More countries in one file: the oldest date, and none when one of them is not known – the file must
+    not look newer than it is."""
+    dates = [stats.get(cc, {}).get("osmTimestamp") for cc in countries]
+    return {**({"osmTimestamp": min(dates)} if dates and all(dates) else {}), "license": LICENSE}
+
+
 def main(parts, work, site, pages=None):
     out = os.path.join(site, "v1")
     os.makedirs(out, exist_ok=True)
@@ -259,13 +269,17 @@ def main(parts, work, site, pages=None):
         home = []
         for cc in countries:
             data = read_json(os.path.join(parts, cc, f"{name}.json"), {key: []})
+            if name == "radars":
+                data.update(radar_info(stats, [cc]))
             with open(os.path.join(out, name, f"{cc}.json"), "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
             if cc in HOME:
                 home += data.get(key, [])
         result = {key: home}
+        if name == "radars":
+            result.update(radar_info(stats, [cc for cc in countries if cc in HOME]))
         if name == "sights":
-            result["license"] = "© OpenStreetMap contributors, ODbL 1.0"
+            result["license"] = LICENSE
         with open(os.path.join(out, f"{name}.json"), "w", encoding="utf-8") as f:
             json.dump(result, f, ensure_ascii=False, separators=(",", ":"))
 

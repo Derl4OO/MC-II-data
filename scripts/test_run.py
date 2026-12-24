@@ -294,6 +294,33 @@ class RegionStateTest(InFolder):
         self.assertTrue(os.path.exists("out/hr/ACCEPTED"))
 
 
+class OsmTimestampTest(InFolder):
+    """F-0716: the date from the header of the downloaded file; without it the country is still built."""
+
+    def read(self, output=None, error=None):
+        done = subprocess.CompletedProcess([], 0, stdout=output)
+        with mock.patch.object(region.subprocess, "run", side_effect=error, return_value=done):
+            return region.osm_timestamp("hr.osm.pbf")
+
+    def test_read(self):
+        self.assertEqual(self.read("2026-12-20T21:20:55Z\n"), "2026-12-20T21:20:55Z")
+        self.assertEqual(self.out.getvalue(), "")
+
+    def test_not_read(self):
+        for case in ({"output": "\n"}, {"output": "yesterday\n"}, {"error": OSError("no osmium")},
+                     {"error": subprocess.CalledProcessError(1, "osmium")}):
+            self.assertIsNone(self.read(**case))
+        self.assertEqual(self.out.getvalue().count("::warning::"), 4)
+
+    def test_kept_country_keeps_its_date(self):
+        os.makedirs("accepted/hr")
+        with open("accepted/hr/stats.json", "w") as f:
+            json.dump({"country": "hr", "osmTimestamp": "2026-12-13T21:20:55Z"}, f)
+        region.keep_previous("accepted/hr", "out/hr", rounds.NOT_DOWNLOADED, [])
+        with open("out/hr/stats.json") as f:
+            self.assertEqual(json.load(f)["osmTimestamp"], "2026-12-13T21:20:55Z")
+
+
 def artifact(number, created, branch="main", expired=False, fork=False, name="minula-hr"):
     return {"id": number, "name": name, "expired": expired, "created_at": created,
             "workflow_run": {"head_branch": branch, "repository_id": 1, "head_repository_id": 2 if fork else 1}}
@@ -375,7 +402,10 @@ class VanishTest(InFolder):
             if c["id"] not in missing:
                 os.makedirs(os.path.join("parts", c["id"]))
                 with open(os.path.join("parts", c["id"], "stats.json"), "w") as f:
-                    json.dump({"country": c["id"], "roads": 5, "fuel": 5, "cams": 5}, f)
+                    json.dump({"country": c["id"], "roads": 5, "fuel": 5, "cams": 5,
+                               "osmTimestamp": f"2026-12-{13 if c['id'] == 'sk' else 20}T21:20:55Z"}, f)
+                with open(os.path.join("parts", c["id"], "radars.json"), "w") as f:
+                    json.dump({"elements": [{"type": "node", "id": 1, "lat": 50, "lon": 15, "tags": {}}]}, f)
         modules = {"map_style": mock.Mock(main=lambda out: (os.makedirs(out + "/style"), open(out + "/style/day.json", "w").close())),
                    "closures": mock.Mock(), "ruian": mock.Mock(build_addresses=lambda work, out: (1, 1, 1))}
         with mock.patch.dict(sys.modules, modules), mock.patch.object(merge, "live_countries", return_value=live) as asked:
@@ -388,6 +418,18 @@ class VanishTest(InFolder):
     def test_complete(self):
         self.assertEqual(self.merge([], {"fr"}), ("ok", False))
         self.assertFalse(os.path.exists("problems.md"))
+
+    def test_radars_say_how_old_they_are(self):
+        """F-0716: the published files; the cameras stay as they were, the other files are not touched."""
+        self.merge([], {"fr"})
+        for name, day, cams in (("radars/cz.json", 20, 1), ("radars/sk.json", 13, 1), ("radars.json", 13, 2)):
+            with open("site/v1/" + name, encoding="utf-8") as f:
+                data = json.load(f)
+            self.assertEqual(len(data["elements"]), cams, name)
+            self.assertEqual(data["osmTimestamp"], f"2026-12-{day}T21:20:55Z", name)
+            self.assertEqual(data["license"], merge.LICENSE, name)
+        with open("site/v1/fuel.json") as f:
+            self.assertEqual(list(json.load(f)), ["elements"])
 
     def test_lost_country_stops(self):
         self.assertIn("FR", self.merge(["fr"], {"cz", "fr"})[0])

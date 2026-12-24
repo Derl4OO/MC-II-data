@@ -10,13 +10,14 @@ build is kept. Writes stav/<cc>.txt for the second round (rounds.py) and into <o
   radars.json, fuel.json, sights.json   as in build.py, for this country
   pois.json.gz        places for search ([lat, lon, name, kind, town, brand, other names, place type])
   curves.json.gz      curvy road stretches ([level, [[lon, lat], …]]) for the map layer (moto_tiles.py)
-  stats.json          counts, compared with the previous accepted build of the country
+  stats.json          counts, compared with the previous accepted build of the country, and osmTimestamp (F-0716)
   ACCEPTED            only when the counts look sane; otherwise the previous build is kept (copied to <out>)
 Data © OpenStreetMap contributors, ODbL.
 """
 import gzip
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -47,12 +48,29 @@ def osmium(pbf, filters, opl, locations=True):
         subprocess.run(["osmium", "tags-filter", pbf, *filters, "-f", "opl,add_metadata=false", "-o", opl, "--overwrite"], check=True)
 
 
+def osm_timestamp(pbf):
+    """F-0716: the state of OpenStreetMap in the downloaded file (from its header), "2026-12-20T21:20:55Z". None when
+    it can not be read – that must not stop the country."""
+    try:
+        text = subprocess.run(["osmium", "fileinfo", "-g", "header.option.osmosis_replication_timestamp", pbf],
+                              stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError) as error:
+        text = f"chyba: {error}"
+    if re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", text):
+        return text
+    print(f"::warning::{pbf}: datum stavu OSM se nepodařilo přečíst ({text or 'v souboru není'}).")
+    return None
+
+
 def run(cc, work, out):
     info = country(cc)
     pbf = f"{cc}.osm.pbf"
     os.makedirs(work, exist_ok=True)
     os.makedirs(out, exist_ok=True)
     stats = {"country": cc}
+    timestamp = osm_timestamp(pbf)
+    if timestamp:
+        stats["osmTimestamp"] = timestamp
     if info.get("limits"):
         kinds = "w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,residential,living_street"
     else:

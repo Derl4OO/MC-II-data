@@ -89,6 +89,27 @@ class HomeCountriesTest(unittest.TestCase):
     def test_slovakia_without_cameras_is_fine(self):
         self.assertEqual(self.check({"cz": self.ok, "sk": dict(self.ok, cams=0)}, ["cz", "sk"]), [])
 
+class RadarInfoTest(unittest.TestCase):
+    """F-0716: the camera files say how old the data are and their license."""
+    OLD, NEW = "2026-12-13T21:20:55Z", "2026-12-20T21:20:55Z"
+
+    def info(self, countries, **dates):
+        import merge
+        return merge.radar_info({cc: {"osmTimestamp": d} if d else {} for cc, d in dates.items()}, countries)
+
+    def test_one_country(self):
+        self.assertEqual(self.info(["at"], at=self.NEW),
+                         {"osmTimestamp": self.NEW, "license": "© OpenStreetMap contributors, ODbL 1.0"})
+
+    def test_home_takes_the_older(self):
+        self.assertEqual(self.info(["cz", "sk"], cz=self.NEW, sk=self.OLD)["osmTimestamp"], self.OLD)
+
+    def test_unknown_date_is_left_out(self):  # a build kept from before F-0716 has no date
+        self.assertEqual(list(self.info(["cz", "sk"], cz=self.NEW, sk=None)), ["license"])
+        self.assertEqual(list(self.info(["at"], at=None)), ["license"])
+        self.assertEqual(list(self.info([])), ["license"])
+
+
 class RoadOrderTest(unittest.TestCase):
     """F-0523: on a border tile the home version (CZ, SK) is written last, so it wins; the rest is fixed."""
     def test_home_last(self):
