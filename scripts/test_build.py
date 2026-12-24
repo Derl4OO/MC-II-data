@@ -668,6 +668,33 @@ class SignedTownSplitTest(unittest.TestCase):
         self.assertEqual(sorted(roads), [20])
         self.assertEqual(roads[20]["limit"], 60)
 
+    def test_unsigned_over_100_pieces_keeps_the_next_road(self):
+        """F-0865: a road without a tag is cut into 119 pieces; the pieces from the 101st took the ids of way 21."""
+        cells = {(12306 + 6 * j, 53333) for j in range(60)}
+        xs = []
+        for j in range(60):
+            xs += [round((12306 + 6 * j + 0.5) * 0.0013, 6), round((12306 + 6 * j + 3.5) * 0.0013, 6)]
+        long_road, next_road = self.road("highway=secondary", xs), self.road("highway=secondary", xs[:4], wid=21)
+        for lines in ([long_road, next_road], [next_road, long_road]):
+            roads = _build_roads_from(lines, cells)
+            self.assertEqual(len(roads), 119 + 3)
+            of_long = {i: r for i, r in roads.items() if r["nodes"][0] < 21000}
+            self.assertEqual(sorted(of_long), list(range(2000, 2100)) + [10**15 + 200000 + k for k in range(100, 119)])
+            self.assertEqual(sorted(set(roads) - set(of_long)), [2100, 2101, 2102])
+            # The whole road in order, the village limit and the rural one still take turns.
+            pieces = [of_long[i] for i in sorted(of_long)]
+            self.assertEqual([p["limit"] for p in pieces], [50, 90] * 59 + [50])
+            self.assertTrue(all(a["nodes"][-1] == b["nodes"][0] for a, b in zip(pieces, pieces[1:])))
+        # Exactly 100 pieces: the ids stay as they were.
+        roads = _build_roads_from([self.road("highway=secondary", xs[:101])], cells)
+        self.assertEqual(sorted(roads), list(range(2000, 2100)))
+
+    def test_piece_ids_fit_the_apps(self):
+        """Int64 / Long in the apps, and exact in any JSON reader that keeps numbers as doubles."""
+        self.assertEqual(build.piece_id(20, 0, 1), 20)
+        self.assertLess(build.piece_id(10**11, 1999, 2000), 2**53)
+        self.assertGreater(build.piece_id(1, 100, 101), 10**11 * 100)  # above every wid * 100 + k
+
 
 class StreetTownTest(unittest.TestCase):
     """F-0849: a residential street counts as town, but not with a limit over 60."""
