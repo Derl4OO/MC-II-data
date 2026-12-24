@@ -472,9 +472,17 @@ def tiles_for(lats, lons):
                 keys.add((math.floor(lo / TILE_LON), math.floor(la / TILE_LAT)))
     return keys
 
+def piece_id(wid, k, count):
+    """Id of the k-th piece of an OSM way cut into `count` pieces. The first 100 are wid * 100 + k: the apps know a
+    split road by wid * 100 (they skip it when they add roads from Overpass). F-0865: the 101st piece would take the
+    ids of the way wid + 1, so from k = 100 the ids are in a range of their own. A way has at most 2000 nodes."""
+    if count == 1:
+        return wid
+    return wid * 100 + k if k < 100 else 10**15 + wid * 10000 + k
+
 def build_roads(files, out_dir):
     tiles = defaultdict(dict)  # tile -> {way id: json}
-    count = 0
+    count, over_100 = 0, 0
     for path in files:
         with open(path, encoding="utf-8") as f:
             for line in f:
@@ -524,12 +532,13 @@ def build_roads(files, out_dir):
                                            and base != "motorway"))
                             start = i
                     if limit is not None and len(pieces) > 100:
-                        # F-0848: piece ids are wid * 100 + k – more than 100 pieces would take the next road's ids.
-                        # Kept whole then, and town only with most points in a village and at most 50 (a 51–60 road
+                        # F-0848: a posted limit is the same on every piece, so with more than 100 pieces the road is
+                        # kept whole, and town only with most points in a village and at most 50 (a 51–60 road
                         # stays out of town: the sensitive curve threshold is the safe side).
                         pieces = [(0, len(nodes) - 1, limit, 2 * sum(flags) > len(flags) and limit <= 50)]
+                over_100 += len(pieces) > 100
                 for k, (a, b, piece_limit, town) in enumerate(pieces):
-                    pid = wid if len(pieces) == 1 else wid * 100 + k
+                    pid = piece_id(wid, k, len(pieces))
                     piece = {"id": pid, "nodes": [n[0] for n in nodes[a:b + 1]], "lats": lats[a:b + 1], "lons": lons[a:b + 1],
                              "kind": kind, "limit": piece_limit, "oneway": oneway(tags, kind)}
                     if signed:
@@ -551,6 +560,7 @@ def build_roads(files, out_dir):
         compressor = zlib.compressobj(9, zlib.DEFLATED, -15)  # raw DEFLATE for Apple's .zlib
         with open(os.path.join(out_dir, "roads", f"{x}_{y}.bin"), "wb") as f:
             f.write(compressor.compress(payload) + compressor.flush())
+    print("Silnice nad 100 dílů: %d" % over_100)
     return count, len(tiles)
 
 def build_points(files, out_path, want):

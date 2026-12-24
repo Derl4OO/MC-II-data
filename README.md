@@ -3,7 +3,7 @@
 Data pro aplikaci **MotoCesta** (Evropa, země v `config/countries.json`), sestavovaná automaticky každý týden z OpenStreetMap:
 
 - `v1/roads/<x>_<y>.bin` – silnice po dlaždicích 0,075° × 0,05° (rychlostní limity, jednosměrky, tvar silnice) pro volnou jízdu,
-- `v1/radars.json` – pevné radary,
+- `v1/radars.json` – pevné radary, s datem stavu OpenStreetMap (`osmTimestamp`) a licencí,
 - `v1/fuel.json` – čerpací stanice,
 - `v1/addr/<3 písmena>.bin` – adresy ČR z RÚIAN (ulice a čísla domů) pro hledání cíle; ukládat do oblíbených smí,
 - `v1/meta.json` – datum sestavení a počty.
