@@ -60,8 +60,8 @@ def segments(row):
 
 
 def without_same_road(existing, home_rows):
-    """F-0523: each country may cut the same OSM way differently (one piece "id" or pieces "id*100+k" split at
-    built-up areas), so ids alone do not match. Pieces already in the tile that share a stretch of road (two
+    """F-0523: each country may cut the same OSM way differently (one piece "id" or pieces split at built-up
+    areas, build.piece_id), so ids alone do not match. Pieces already in the tile that share a stretch of road (two
     neighbouring OSM nodes) with the home version are dropped – the home version replaces them whole."""
     home = set()
     for row in home_rows:

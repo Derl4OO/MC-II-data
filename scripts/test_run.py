@@ -299,8 +299,11 @@ class OsmTimestampTest(InFolder):
 
     def read(self, output=None, error=None):
         done = subprocess.CompletedProcess([], 0, stdout=output)
-        with mock.patch.object(region.subprocess, "run", side_effect=error, return_value=done):
-            return region.osm_timestamp("hr.osm.pbf")
+        with mock.patch.object(region.subprocess, "run", side_effect=error, return_value=done) as run:
+            result = region.osm_timestamp("hr.osm.pbf")
+        self.assertEqual(run.call_args.args[0], ["osmium", "fileinfo", "-g",
+                                                 "header.option.osmosis_replication_timestamp", "hr.osm.pbf"])
+        return result
 
     def test_read(self):
         self.assertEqual(self.read("2026-12-20T21:20:55Z\n"), "2026-12-20T21:20:55Z")
@@ -311,6 +314,20 @@ class OsmTimestampTest(InFolder):
                      {"error": subprocess.CalledProcessError(1, "osmium")}):
             self.assertIsNone(self.read(**case))
         self.assertEqual(self.out.getvalue().count("::warning::"), 4)
+
+    def test_country_hands_it_over(self):
+        """region.run writes the date to the stats of the country, or no key at all."""
+        fake = mock.Mock()
+        fake.build_points.return_value = fake.build_sights.return_value = 1
+        fake.poi_rows.return_value = []
+        for date in ("2026-12-20T21:20:55Z", None):
+            with mock.patch.object(region, "build", fake), mock.patch.object(region, "osmium"), \
+                    mock.patch.object(region, "country", return_value={"id": "cz"}), \
+                    mock.patch.object(region.moto_tiles, "read_curves", return_value=[]), \
+                    mock.patch.object(region, "osm_timestamp", return_value=date) as read:
+                stats = region.run("cz", "work", "out")
+            read.assert_called_once_with("cz.osm.pbf")
+            self.assertEqual(stats.get("osmTimestamp", "no key"), date or "no key")
 
     def test_kept_country_keeps_its_date(self):
         os.makedirs("accepted/hr")
