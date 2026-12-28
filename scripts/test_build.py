@@ -682,6 +682,39 @@ class NoLimitTest(unittest.TestCase):
                          {"none": 1, "variable": 1, "unknown": 1})
 
 
+class ConditionalLimitTest(unittest.TestCase):
+    """F-0620: several times a day are read, days of the week and seasons are counted."""
+
+    @staticmethod
+    def times(value):
+        return [(t["limit"], t["hours"]) for t in
+                build.conditional_limits({"maxspeed:conditional": value}, 50).get("times", [])]
+
+    def test_times(self):
+        self.assertEqual(self.times("30 @ (22:00-06:00)"), [(30, "22:00-06:00")])  # as before, over midnight
+        self.assertEqual(self.times("30 @ (00:00-06:00,22:00-24:00)"), [(30, "00:00-06:00"), (30, "22:00-24:00")])
+        self.assertEqual(self.times("30 @ (06:00-10:00, 18:00-22:00)"), [(30, "06:00-10:00"), (30, "18:00-22:00")])
+        self.assertEqual(self.times("30 @ (22:00 - 06:00)"), [(30, "22:00-06:00")])
+        self.assertEqual(self.times("30 @ (Mo-Fr 07:00-17:00)"), [])
+        self.assertEqual(self.times("30 @ (07:00-12:00,Sa 07:00-17:00)"), [])  # never half of a condition
+
+    def test_unread(self):
+        for value, kinds in (("30 @ (Mo-Fr 07:00-17:00; PH off)", ["days"]), ("50 @ SH", ["days"]),
+                             ("80 @ (Mar - Oct)", ["season"]), ("100 @ (2025-08-04 - 2026-12-13)", ["season"]),
+                             ("30 @ (07:00-15:00 AND school_days)", ["other"]),
+                             ("80 @ wet; 80 @ snow", []), ("60 @ (maxweight>7.5)", []),
+                             ("30 @ (22:00 - 06:00)", []), ("", [])):
+            self.assertEqual(build.unread_conditions({"maxspeed:conditional": value}), kinds, value)
+
+    def test_counted_once_per_way(self):
+        before = dict(build.CONDITIONAL_UNREAD)
+        road = SignedTownSplitTest().road("highway=secondary,maxspeed=60,maxspeed:conditional=30%20%@%20%(Mo-Fr%20%07:00-17:00)",
+                                          [16.0, 16.002, 16.01, 16.02])
+        self.assertEqual(len(_build_roads_from([road], SignedTownSplitTest.VILLAGE)), 2)
+        self.assertEqual({k: v - before[k] for k, v in build.CONDITIONAL_UNREAD.items()},
+                         {"days": 1, "season": 0, "other": 0})
+
+
 class SignedTownSplitTest(unittest.TestCase):
     """F-0848: a road with a posted limit up to 60 is split at the village edge like a road without a tag."""
     VILLAGE = {(x, 53333) for x in range(12306, 12311)}  # around lon 16.0–16.002, lat 48.0001

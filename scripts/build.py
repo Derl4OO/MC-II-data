@@ -205,24 +205,40 @@ HOURS_RE = re.compile(r"\d{1,2}:\d{2}-\d{1,2}:\d{2}")
 # Conditions that never concern a motorcycle in the riding season: not read on purpose, not counted as unread.
 NOT_FOR_US_RE = re.compile(r"snow|weight|length|axle|trailer|hgv|goods|bus|hazmat|caravan")
 
+DAYS_RE = re.compile(r"\b(mo|tu|we|th|fr|sa|su|ph|sh)\b")
+SEASON_RE = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|summer|winter|\d{4}")
+# F-0620: conditions that are not read, by the kind (counted once per OSM way, in stats.json and meta.json).
+CONDITIONAL_UNREAD = {"days": 0, "season": 0, "other": 0}
+
+def _condition(text):
+    return re.sub(r"\s*([-,])\s*", r"\1", text.strip().lower())  # "22:00 - 06:00" = "22:00-06:00"
+
+def daily_hours(condition):
+    """F-0620: ["00:00-06:00", "22:00-24:00"] of a condition with only times of day, else []. Each time goes to the
+    tiles on its own, so every version of the apps can read it."""
+    parts = condition.split(",")
+    return parts if all(HOURS_RE.fullmatch(p) for p in parts) else []
+
 def unread_conditions(tags):
-    """Conditions of "maxspeed:conditional" that may apply to the rider but the build can not read."""
+    """Kinds of the conditions of "maxspeed:conditional" that may apply to the rider but the build can not read."""
     found = []
     for _, condition in COND_RE.findall(tags.get("maxspeed:conditional", "")):
-        condition = condition.strip().lower()
-        if condition != "wet" and not HOURS_RE.fullmatch(condition) and not NOT_FOR_US_RE.search(condition):
-            found.append(condition)
+        condition = _condition(condition)
+        if condition == "wet" or daily_hours(condition) or NOT_FOR_US_RE.search(condition):
+            continue
+        # a date with days in it is a season
+        found.append("season" if SEASON_RE.search(condition) else "days" if DAYS_RE.search(condition) else "other")
     return found
 
 def conditional_limits(tags, limit):
     """{"wet": 110, "times": [{"limit": 130, "hours": "19:00-06:00"}]} for the road piece (only what differs)."""
     extra, times = {}, []
     for value, condition in COND_RE.findall(tags.get("maxspeed:conditional", "")):
-        condition = condition.strip().lower()
+        condition = _condition(condition)
         if condition == "wet":
             extra["wet"] = int(value)
-        elif HOURS_RE.fullmatch(condition):
-            times.append({"limit": int(value), "hours": condition})
+        else:
+            times += [{"limit": int(value), "hours": hours} for hours in daily_hours(condition)]
     if "wet" not in extra and limit:
         wet = RULES.get("wet", {}).get(str(limit))
         if wet:  # only fast limits have a wet value (FR 130→110, 110→100, 90→80; IT; LU)
@@ -566,6 +582,8 @@ def build_roads(files, out_dir):
                         # stays out of town: the sensitive curve threshold is the safe side).
                         pieces = [(0, len(nodes) - 1, limit, 2 * sum(flags) > len(flags) and limit <= 50)]
                 over_100 += len(pieces) > 100
+                for unread in unread_conditions(tags):
+                    CONDITIONAL_UNREAD[unread] += 1
                 for k, (a, b, piece_limit, town) in enumerate(pieces):
                     pid = piece_id(wid, k, len(pieces))
                     piece = {"id": pid, "nodes": [n[0] for n in nodes[a:b + 1]], "lats": lats[a:b + 1], "lons": lons[a:b + 1],
