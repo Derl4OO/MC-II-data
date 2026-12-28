@@ -768,6 +768,8 @@ class ConditionalLimitTest(unittest.TestCase):
         self.assertEqual(self.times("30 @ (06:00-10:00, 18:00-22:00)"), [(30, "06:00-10:00"), (30, "18:00-22:00")])
         self.assertEqual(self.times("30 @ (22:00 - 06:00)"), [(30, "22:00-06:00")])
         self.assertEqual(self.times("130 @ (06:00-20:00; PH off)"), [(130, "06:00-20:00")])  # as before
+        self.assertEqual(self.times("30 @ (06:00-18:00; Su,PH off)"), [(30, "06:00-18:00")])  # as before: also on Sunday
+        self.assertEqual(self.times("50 @ (22:00-06:00; Su; PH)"), [(50, "22:00-06:00")])
         self.assertEqual(self.times("30 @ (Mo-Fr 07:00-17:00)"), [])  # not here: older apps know no days
         self.assertEqual(self.times("30 @ (Mo-Su 07:00-17:00)"), [(30, "07:00-17:00")])
         self.assertEqual(self.times("30 @ (07:00-12:00 AND school_days)"), [])

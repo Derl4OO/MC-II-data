@@ -216,7 +216,7 @@ _DAYS = r"(?:mo|tu|we|th|fr|sa|su|ph|sh)(?:-(?:mo|tu|we|th|fr|sa|su))?"
 _DAYS = rf"{_DAYS}(?:,{_DAYS})*"
 _GROUP = rf"(?:{_DAYS}(?: {_HOURS}(?:,{_HOURS})*)?|{_HOURS}(?:,{_HOURS})*)"
 RULE_RE = re.compile(rf"{_GROUP}(?:,{_GROUP})*")
-OFF_RE = re.compile(r"(?:ph|sh)(?:,(?:ph|sh))* off")
+OFF_RE = re.compile(rf"{_DAYS} off")
 WEEK = ("mo", "tu", "we", "th", "fr", "sa", "su")
 # Conditions that never concern a motorcycle in the riding season: not read on purpose, not counted as unread.
 NOT_FOR_US_RE = re.compile(r"snow|weight|length|axle|trailer|hgv|goods|bus|hazmat|caravan")
@@ -235,7 +235,8 @@ def _conditions(tags):
 def week_times(condition):
     """F-0620: [(days, hours)] of a condition with times of day and days of the week, None when any part of it can not
     be read (never half of a condition). days = "1111100" from Monday, "" = every day; hours "00:00-24:00" = whole day.
-    "PH off" / "SH off" is left out: the data do not know holidays, the lower limit then stays (the safe side)."""
+    "PH off", "Su off" are left out (the limit then stays also on those days, as before F-0620), and so are holidays
+    ("Sa,Su,PH" = Sa,Su): the data do not know them."""
     result = []
     for rule in condition.split(";"):
         if not rule or OFF_RE.fullmatch(rule):
@@ -251,9 +252,9 @@ def week_times(condition):
         for days, hours in groups:
             week = _week(days)
             mask = "".join("1" if day in week else "0" for day in WEEK) if days else ""
-            result += [(mask, h) for h in hours or ["00:00-24:00"]]
-    # only a holiday or school holiday: nothing the week can say
-    return result if result and all(days != "0000000" for days, _ in result) else None
+            if mask != "0000000":
+                result += [(mask, h) for h in hours or ["00:00-24:00"]]
+    return result or None  # None also for "PH" or "SH" alone: nothing the week can say
 
 def _week(parts):
     found = set()
