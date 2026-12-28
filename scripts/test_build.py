@@ -609,14 +609,14 @@ class TownFlagTest(unittest.TestCase):
             shutil.rmtree(work)
 
 
-def _build_roads_from(lines, cells):
+def _build_roads_from(lines, cells, cc="cz"):
     """Builds the roads of the OPL lines with the given built-up cells; returns {id: road}."""
     import shutil
     import tempfile
     import merge
     work = tempfile.mkdtemp()
     try:
-        build.set_country("cz")
+        build.set_country(cc)
         build.URBAN_CELLS.update(cells)
         opl = os.path.join(work, "roads.opl")
         with open(opl, "w", encoding="utf-8") as f:
@@ -630,6 +630,56 @@ def _build_roads_from(lines, cells):
         build.URBAN_CELLS.clear()
         build.set_country("cz")
         shutil.rmtree(work)
+
+
+class NoLimitTest(unittest.TestCase):
+    """Z-034: motorway without a number – no general limit, only variable signs, or not known."""
+
+    def setUp(self):
+        self.rules = dict(build.RULES)
+        build.set_country("de")
+
+    def tearDown(self):
+        build.RULES.clear()
+        build.RULES.update(self.rules)
+
+    def test_reason(self):
+        for tags, kind, reason in (
+                ({"maxspeed": "none"}, "motorway", "none"),
+                ({"maxspeed": "none"}, "motorway_link", "none"),
+                ({"maxspeed": "none", "maxspeed:variable": "no"}, "motorway", "none"),
+                ({"maxspeed": "none", "maxspeed:conditional": "130 @ (06:00-20:00); 80 @ wet"}, "motorway", "none"),
+                ({"maxspeed": "none", "maxspeed:conditional": "60 @ (maxweight>7.5)"}, "motorway", "none"),
+                # variable signs win over "none"
+                ({"maxspeed": "none", "maxspeed:variable": "yes"}, "motorway", "variable"),
+                ({"maxspeed": "none", "maxspeed:variable": "peak_traffic"}, "motorway", "variable"),
+                ({"maxspeed": "none", "maxspeed:type": "signals"}, "motorway", "variable"),
+                ({"maxspeed": "none", "maxspeed:variable:max": "120"}, "motorway", "variable"),
+                ({"maxspeed": "signals"}, "motorway", "variable"),
+                ({"maxspeed:variable": "weather"}, "motorway", "variable"),
+                # not known
+                ({}, "motorway", None),
+                ({"maxspeed:type": "DE:motorway"}, "motorway", None),
+                ({"maxspeed": "none", "maxspeed:conditional": "100 @ (Mo-Fr 06:00-10:00)"}, "motorway", None),
+                ({"maxspeed": "none"}, "trunk", None)):
+            self.assertEqual(build.no_limit(tags, kind), reason, (tags, kind))
+        build.set_country("at")  # the law gives 130 there: a mapped "none" is a mistake
+        self.assertIsNone(build.no_limit({"maxspeed": "none"}, "motorway"))
+
+    def test_in_tiles(self):
+        def road(wid, tags):
+            return f"w{wid} v1 Thighway={tags} Nn{wid}1x16.0y48.{wid},n{wid}2x16.01y48.{wid}"
+        before = dict(build.NO_LIMIT_STATS)
+        roads = _build_roads_from([road(1, "motorway,maxspeed=none"), road(2, "motorway,maxspeed=signals"),
+                                   road(3, "motorway"), road(4, "motorway,maxspeed=100"),
+                                   road(5, "motorway,maxspeed=100,maxspeed:variable=yes"),
+                                   road(6, "trunk,maxspeed=none")], {(0, 0)}, "de")
+        self.assertEqual({i: (r["limit"], r.get("noLimit")) for i, r in roads.items()},
+                         {1: (None, "none"), 2: (None, "variable"), 3: (None, None), 4: (100, None), 5: (100, None),
+                          6: (100, None)})  # the limits are the same as before
+        self.assertNotIn("noLimit", roads[3])
+        self.assertEqual({k: v - before[k] for k, v in build.NO_LIMIT_STATS.items()},
+                         {"none": 1, "variable": 1, "unknown": 1})
 
 
 class SignedTownSplitTest(unittest.TestCase):

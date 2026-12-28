@@ -93,6 +93,7 @@ def run(cc, work, out):
         build.load_city_limits(work)
         stats["roads"], _ = build.build_roads([os.path.join(work, f"roads-{cc}.opl")], out)
         stats["limits"] = dict(build.LIMIT_STATS)
+        stats["noLimit"] = dict(build.NO_LIMIT_STATS)
     stats["cams"] = build.build_points([os.path.join(work, f"cams-{cc}.opl")], os.path.join(out, "radars.json"),
                                        lambda t: t.get("highway") == "speed_camera")
     stats["fuel"] = build.build_points([os.path.join(work, f"fuel-{cc}.opl")], os.path.join(out, "fuel.json"), build.is_fuel_station)

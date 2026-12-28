@@ -74,6 +74,21 @@ def variable_signs(tags):
     F-0756: also "maxspeed:type=signals" and lists like "signals;130"."""
     return any(_variable(tags.get(k, "")) for k in ("maxspeed", "maxspeed:forward", "maxspeed:backward", "maxspeed:type"))
 
+def no_limit(tags, kind):
+    """Z-034: why a motorway piece has no limit number – "variable" (only variable signs, they may show 80 or 120),
+    "none" (mapped as having no general limit, German Autobahn) or None (not known). The apps must never take the
+    other two for "none", so variable signs come first and "none" needs an explicit tag, a country without a general
+    motorway limit and no condition that the build can not read."""
+    if kind.replace("_link", "") != "motorway":
+        return None
+    if variable_signs(tags) or tags.get("maxspeed:variable", "no").lower() != "no" \
+            or "maxspeed:variable:max" in tags or "maxspeed:variable:default" in tags:
+        return "variable"
+    if tags.get("maxspeed", "").strip().lower() == "none" and RULES.get("motorway") is None \
+            and not unread_conditions(tags):
+        return "none"
+    return None
+
 ZONE_RE = re.compile(r"^[a-z]{2}(?:-[a-z0-9]+)?:(?:zone:?)?(\d{1,3})$")  # country code first: not "survey:2020"
 
 def speed_limit(tags, kind):
@@ -186,6 +201,18 @@ def region_rules(lat, lon):
 
 # --- Conditional limits: "maxspeed:conditional" (time of day, wet road) and the law's wet-road limits ---
 COND_RE = re.compile(r"(\d+)\s*@\s*\(?([^;)]*)\)?")
+HOURS_RE = re.compile(r"\d{1,2}:\d{2}-\d{1,2}:\d{2}")
+# Conditions that never concern a motorcycle in the riding season: not read on purpose, not counted as unread.
+NOT_FOR_US_RE = re.compile(r"snow|weight|length|axle|trailer|hgv|goods|bus|hazmat|caravan")
+
+def unread_conditions(tags):
+    """Conditions of "maxspeed:conditional" that may apply to the rider but the build can not read."""
+    found = []
+    for _, condition in COND_RE.findall(tags.get("maxspeed:conditional", "")):
+        condition = condition.strip().lower()
+        if condition != "wet" and not HOURS_RE.fullmatch(condition) and not NOT_FOR_US_RE.search(condition):
+            found.append(condition)
+    return found
 
 def conditional_limits(tags, limit):
     """{"wet": 110, "times": [{"limit": 130, "hours": "19:00-06:00"}]} for the road piece (only what differs)."""
@@ -194,7 +221,7 @@ def conditional_limits(tags, limit):
         condition = condition.strip().lower()
         if condition == "wet":
             extra["wet"] = int(value)
-        elif re.match(r"^\d{1,2}:\d{2}-\d{1,2}:\d{2}$", condition):
+        elif HOURS_RE.fullmatch(condition):
             times.append({"limit": int(value), "hours": condition})
     if "wet" not in extra and limit:
         wet = RULES.get("wet", {}).get(str(limit))
@@ -432,6 +459,8 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
 URBAN_CELLS = set()
 # Quality check written to meta.json: road pieces with a posted limit, with a default limit, and without any.
 LIMIT_STATS = {"signed": 0, "implied": 0, "none": 0}
+# Z-034: motorway pieces without a number, by the reason. Kept apart: region.none_share adds up LIMIT_STATS.
+NO_LIMIT_STATS = {"none": 0, "variable": 0, "unknown": 0}
 
 def _lanes(tags, key):
     try:
@@ -549,6 +578,11 @@ def build_roads(files, out_dir):
                         piece["town"] = bool(town or (street and (piece_limit is None or piece_limit <= 60)))
                     # Wet road / time of day (apps use it when it rains, from the weather they already load).
                     piece.update(conditional_limits(tags, piece_limit))
+                    if piece_limit is None and base == "motorway":
+                        reason = no_limit(tags, kind)
+                        if reason:
+                            piece["noLimit"] = reason
+                        NO_LIMIT_STATS[reason or "unknown"] += 1
                     LIMIT_STATS["none" if piece_limit is None else "signed" if signed else "implied"] += 1
                     road = json.dumps(piece, separators=(",", ":"))
                     for key in tiles_for(lats[a:b + 1], lons[a:b + 1]):
