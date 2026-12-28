@@ -348,6 +348,11 @@ class OsmTimestampTest(InFolder):
         self.assertLess(order.index("load_city_limits"), order.index("build_urban_cells"))
         self.assertEqual((stats["citySigns"], stats["noLimit"]["variable"], stats["conditionalUnread"]["days"]), (7, 1, 40))
         self.assertAlmostEqual(region.none_share(stats), 0.05)  # the new counts stay out of the check
+        fake.load_city_limits.return_value, fake.BUILDING_COUNTRIES = 0, {"cz": "signs"}
+        with mock.patch.object(region, "build", fake), mock.patch.object(region, "osmium"), \
+                mock.patch.object(region, "country", return_value={"id": "cz", "limits": True}), \
+                mock.patch.object(region, "osm_timestamp", return_value=None), self.assertRaises(RuntimeError):
+            region.run("cz", "work", "out")
 
     def test_kept_country_keeps_its_date(self):
         os.makedirs("accepted/hr")

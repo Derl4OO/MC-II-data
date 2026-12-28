@@ -14,7 +14,7 @@ Stav 28. 12. 2026 (balíky D1, D2, P47-F). Na každé silnici má aplikace ukáz
 3. Bez zápisu **zákonný limit podle druhu silnice a obce**:
    - obec = plochy zástavby OSM (`landuse=residential/retail/commercial`, v CZ, SK, HR, HU a SI i hustota budov; v DE, AT a PL hustota budov jen u značky obce do 200 m, F-0618), přechod se přitáhne ke značce obce do 400 m. Dálnice se podle zástavby za obec nepovažují; silnice pro motorová vozidla v zástavbě dostane `urban_motorway` (CZ 80).
    - dálnice `motorway`; silnice pro motorová vozidla `motorroad=yes` (ve FR, IT, ES a BE jen s oddělenými pásy, `motorroad_needs_dual`; v SI jen hitra cesta s ref H, `motorroad_ref`); oddělené pásy = jednosměrná část `trunk`/`primary` (u `motorroad=yes` i jiné třídy se zapsanými 2+ pruhy), ne nájezd ani kruhový objezd (`rural_dual`, v PL jen se 2+ pruhy); AD hlavní silnice `rural_main`; FR úsek se 2+ pruhy v jednom směru `rural_multilane` (podle `lanes:forward/backward`, bez nich jednosměrka 2+ pruhy nebo obousměrná 4+ pruhy; 3 pruhy bez směru ne); obytná zóna 20.
-4. **Mokro a čas** – `maxspeed:conditional` a zákonné limity za deště (`wet`: FR, IT, LU), aplikace je použije, když prší. Čte se `wet` a časy dne, i víc za den (každý zvlášť v `times`). Dny v týdnu a sezóny se nečtou, jen se počítají (F-0620).
+4. **Mokro a čas** – `maxspeed:conditional` a zákonné limity za deště (`wet`: FR, IT, LU), aplikace je použije, když prší. Čte se `wet` a časy dne, i víc za den (každý zvlášť v `times`). Dny v týdnu jdou do `timesDays`, jen když je limit nižší než běžný (F-0620, popis v oddílu 6). Sezóny a svátky se nečtou, jen se počítají.
 5. **Regiony** – `regions` (Belgie: Flandry, Valonsko, Brusel) podle hranic OSM `ISO3166-2`.
 
 ## 3. Ověřené zákony (4. 12. 2026, oficiální zdroje)
@@ -52,3 +52,24 @@ V Polsku bývá `city_limit` i cedule s názvem místa E-17a (§ 66), která lim
 ## 5. Kontrola kvality
 - `meta.json` každé země: podíl úseků se zapsaným limitem, se zákonným a bez limitu (`limits`, `noneShare`), dálnice bez čísla podle důvodu (`noLimit`), nepřečtené podmínky (`conditionalUnread`) a počet značek obcí (`citySigns`). Nasazení se zastaví, když podíl úseků bez limitu vyskočí o víc než 5 bodů nebo počty prudce klesnou (`region.py` `sane`).
 - Hlášení „Dočasný limit“ od jezdců v aplikacích.
+
+## 6. Pole `noLimit` a `timesDays` pro aplikace (P47-F)
+Obě jsou v dílu silnice (`roads/<x>_<y>.bin`), obě nepovinná. Verze, které je neznají, je přeskočí a chovají se jako dřív.
+```json
+{"id": 1, "kind": "motorway", "limit": null, "oneway": 1, "noLimit": "none"}
+{"id": 2, "kind": "secondary", "limit": 50, "signed": true, "oneway": 0,
+ "timesDays": [{"limit": 30, "days": "1111100", "hours": "07:00-17:00"}]}
+```
+**`noLimit`** je jen u `motorway` a `motorway_link` a jen když je `limit` prázdný:
+- `"none"` = výslovně bez obecného limitu (německá dálnice). Jen tady smí aplikace ukázat „bez omezení“, a to jen když zrovna neplatí `times`, `timesDays` ani `wet`.
+- `"variable"` = limit ukazují světelné značky. Nikdy neukazovat jako „bez omezení“.
+- pole chybí nebo má jinou hodnotu = nevíme.
+
+**`timesDays`** = limit v určité dny:
+- `days`: 7 znaků, pondělí až neděle, `1` = platí. `hours`: `HH:MM-HH:MM`, konec už neplatí, celý den = `00:00-24:00`.
+- Čas přes půlnoc (`22:00-06:00`) patří ke dni, kdy začal: v sobotu ve 2:00 platí záznam s pátkem.
+- Den a čas podle místního času silnice.
+- Výsledný limit: spočítat jako dosud (`times`, pak `wet`, pak `limit`). Když platí i některý záznam `timesDays`, použít nižší z obou. Když dosavadní výpočet nedá nic, platí `timesDays`.
+- Je vždy nižší než `limit`, nebo je `limit` prázdný. Svátky a prázdniny data neznají, i tehdy se ukáže nižší limit.
+
+Mezipaměť silnic v iPhonu ukládá jen pole, která aplikace zná: s novou verzí je potřeba zvýšit `cacheRule`.

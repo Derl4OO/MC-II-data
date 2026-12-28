@@ -89,11 +89,10 @@ def run(cc, work, out):
         build.extract_urban(work)
         build.extract_city_limits(work)
         stats["citySigns"] = build.load_city_limits(work)  # before the built-up area: F-0618
+        if not stats["citySigns"] and build.BUILDING_COUNTRIES.get(cc) == "signs":
+            raise RuntimeError("žádná značka obce")  # villages known by buildings would silently disappear
         build.URBAN_CELLS.update(build.build_urban_cells(work))
         stats["urbanCells"] = len(build.URBAN_CELLS)
-        buildings = os.path.join(work, f"buildings-{cc}.opl")
-        if os.path.exists(buildings):  # gigabytes in the large countries
-            os.remove(buildings)
         stats["roads"], _ = build.build_roads([os.path.join(work, f"roads-{cc}.opl")], out)
         stats["limits"] = dict(build.LIMIT_STATS)
         stats["noLimit"] = dict(build.NO_LIMIT_STATS)

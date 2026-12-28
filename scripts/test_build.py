@@ -581,11 +581,13 @@ class TownSignTest(unittest.TestCase):
         work = tempfile.mkdtemp()
         build.CITY_LIMITS.clear()
         try:
-            with open(os.path.join(work, f"buildings-{cc}.opl"), "w", encoding="utf-8") as f:
-                for i in range(6):
-                    for k in range(houses):
-                        x = round(16.0019 + 0.0013 * i + k * 0.0001, 6)
-                        f.write(f"w{i * 100 + k + 1} v1 Tbuilding=yes Nn1x{x}y48.0005,n2x{x}y48.0006,n1x{x}y48.0005\n")
+            lines = []
+            for i in range(6):
+                for k in range(houses):
+                    x = round(16.0019 + 0.0013 * i + k * 0.0001, 6)
+                    lines.append(f"w{i * 100 + k + 1} v1 Tbuilding=yes Nn1x{x}y48.0005,n2x{x}y48.0006,n1x{x}y48.0005\n")
+            with open(os.path.join(work, f"buildings-{cc}.json"), "w", encoding="utf-8") as f:
+                json.dump(sorted(build._dense_cells(lines)), f)
             with open(os.path.join(work, f"signs-{cc}.opl"), "w", encoding="utf-8") as f:
                 if sign:
                     f.write(f"n1 v1 Ttraffic_sign={sign} x{at[0]} y{at[1]}\n")
@@ -593,6 +595,11 @@ class TownSignTest(unittest.TestCase):
             return build.build_urban_cells(work)
         finally:
             shutil.rmtree(work)
+
+    def test_first_known_corner(self):
+        lines = [f"w{k} v1 Tbuilding=yes,name=N%20%Nn5 Nn1,n2x16.0019y48.0005,n3x17.0y49.0\n" for k in range(1, 5)]
+        self.assertEqual(build._dense_cells(lines), {(12309, 53333)})
+        self.assertEqual(build._dense_cells(["w1 v1 Tbuilding=yes Nn1,n2\n"] * 4), set())  # no position at all
 
     def test_buildings_need_a_sign(self):
         for cc, codes in (("de", ("city_limit", "DE:310", "DE:311", "DE:310-40")), ("at", ("AT:53.17a", "AT:53.17a;AT:52.10a[30]")),
@@ -711,10 +718,21 @@ class NoLimitTest(unittest.TestCase):
                 ({"maxspeed": "none", "maxspeed:variable:max": "120"}, "motorway", "variable"),
                 ({"maxspeed": "signals"}, "motorway", "variable"),
                 ({"maxspeed:variable": "weather"}, "motorway", "variable"),
-                # not known
+                ({"maxspeed": "none", "source:maxspeed": "signals,DE:motorway"}, "motorway", "variable"),
+                ({"maxspeed": "none", "maxspeed:lanes": "signals|signals"}, "motorway", "variable"),
+                ({"maxspeed": "none", "maxspeed:conditional": "signals @ (06:00-20:00)"}, "motorway", "variable"),
+                ({"maxspeed": "none", "source:maxspeed": "sign"}, "motorway", "none"),
+                ({"maxspeed": "none", "maxspeed:advisory": "130", "maxspeed:hgv": "80"}, "motorway", "none"),
+                ({"maxspeed": "none", "maxspeed:lanes": "none|none"}, "motorway", "none"),
+                # not known, or another number for a direction, a lane or motorcycles
+                ({"maxspeed": "none", "maxspeed:forward": "120"}, "motorway", None),
+                ({"maxspeed": "none", "maxspeed:lanes": "none|none|120"}, "motorway", None),
+                ({"maxspeed": "none", "maxspeed:motorcycle": "120"}, "motorway", None),
+                ({"maxspeed": "none", "maxspeed:conditional": "DE:urban @ (06:00-20:00)"}, "motorway", None),
                 ({}, "motorway", None),
                 ({"maxspeed:type": "DE:motorway"}, "motorway", None),
-                ({"maxspeed": "none", "maxspeed:conditional": "100 @ (Mo-Fr 06:00-10:00)"}, "motorway", None),
+                ({"maxspeed": "none", "maxspeed:conditional": "100 @ (Mo-Fr 06:00-10:00)"}, "motorway", "none"),  # read
+                ({"maxspeed": "none", "maxspeed:conditional": "100 @ (Oct-Mar)"}, "motorway", None),
                 ({"maxspeed": "none"}, "trunk", None)):
             self.assertEqual(build.no_limit(tags, kind), reason, (tags, kind))
         build.set_country("at")  # the law gives 130 there: a mapped "none" is a mistake
@@ -749,11 +767,38 @@ class ConditionalLimitTest(unittest.TestCase):
         self.assertEqual(self.times("30 @ (00:00-06:00,22:00-24:00)"), [(30, "00:00-06:00"), (30, "22:00-24:00")])
         self.assertEqual(self.times("30 @ (06:00-10:00, 18:00-22:00)"), [(30, "06:00-10:00"), (30, "18:00-22:00")])
         self.assertEqual(self.times("30 @ (22:00 - 06:00)"), [(30, "22:00-06:00")])
-        self.assertEqual(self.times("30 @ (Mo-Fr 07:00-17:00)"), [])
-        self.assertEqual(self.times("30 @ (07:00-12:00,Sa 07:00-17:00)"), [])  # never half of a condition
+        self.assertEqual(self.times("130 @ (06:00-20:00; PH off)"), [(130, "06:00-20:00")])  # as before
+        self.assertEqual(self.times("30 @ (Mo-Fr 07:00-17:00)"), [])  # not here: older apps know no days
+        self.assertEqual(self.times("30 @ (Mo-Su 07:00-17:00)"), [(30, "07:00-17:00")])
+        self.assertEqual(self.times("30 @ (07:00-12:00 AND school_days)"), [])
+
+    def test_days(self):
+        def days(value, limit=50):
+            return [(t["limit"], t["days"], t["hours"]) for t in
+                    build.conditional_limits({"maxspeed:conditional": value}, limit).get("timesDays", [])]
+        school = [(30, "1111100", "07:00-17:00")]
+        self.assertEqual(days("30 @ (Mo-Fr 07:00-17:00)"), school)
+        self.assertEqual(days("30 @ (Mo-Fr 07:00-17:00; PH off; SH off)"), school)
+        self.assertEqual(days("30 @ (Mo-Fr 07:00-17:00, PH off)"), [])  # not a form of the wiki: unread, not guessed
+        self.assertEqual(days("30 @ Mo-Fr 07:00-17:00"), school)
+        self.assertEqual(days("30 @ (Sa,Su)"), [(30, "0000011", "00:00-24:00")])
+        self.assertEqual(days("30 @ (Fr-Mo 22:00-06:00)"), [(30, "1000111", "22:00-06:00")])
+        self.assertEqual(days("30 @ (Mo-Fr 07:00-09:00,15:00-17:00)"),
+                         [(30, "1111100", "07:00-09:00"), (30, "1111100", "15:00-17:00")])
+        self.assertEqual(days("30 @ (Mo-Th 07:00-17:00, Fr 07:00-14:00)"),
+                         [(30, "1111000", "07:00-17:00"), (30, "0000100", "07:00-14:00")])
+        # the part after ";" inside the brackets belongs to the condition
+        self.assertEqual(days("50 @ (Mo-Fr 00:00-07:00,19:00-24:00; Sa,Su,PH,SH 00:00-24:00)", 80),
+                         [(50, "1111100", "00:00-07:00"), (50, "1111100", "19:00-24:00"), (50, "0000011", "00:00-24:00")])
+        self.assertEqual(days("30 @ (Mo-Fr 07:00-17:00; Oct-Mar 08:00-16:00)"), [])  # never half of a condition
+        self.assertEqual(days("30 @ PH"), [])
+        self.assertEqual(days("100 @ (Mo-Fr 06:00-10:00)", None), [(100, "1111100", "06:00-10:00")])  # no general limit
+        before = build.CONDITIONAL_UNREAD["higher"]
+        self.assertEqual(days("70 @ (Sa,Su)"), [])  # never higher than the usual limit
+        self.assertEqual(build.CONDITIONAL_UNREAD["higher"], before + 1)
 
     def test_unread(self):
-        for value, kinds in (("30 @ (Mo-Fr 07:00-17:00; PH off)", ["days"]), ("50 @ SH", ["days"]),
+        for value, kinds in (("30 @ (Mo-Fr 07:00-17:00; PH off)", []), ("50 @ SH", ["days"]),
                              ("80 @ (Mar - Oct)", ["season"]), ("100 @ (2025-08-04 - 2026-12-13)", ["season"]),
                              ("30 @ (07:00-15:00 AND school_days)", ["other"]),
                              ("80 @ wet; 80 @ snow", []), ("60 @ (maxweight>7.5)", []),
@@ -762,11 +807,11 @@ class ConditionalLimitTest(unittest.TestCase):
 
     def test_counted_once_per_way(self):
         before = dict(build.CONDITIONAL_UNREAD)
-        road = SignedTownSplitTest().road("highway=secondary,maxspeed=60,maxspeed:conditional=30%20%@%20%(Mo-Fr%20%07:00-17:00)",
+        road = SignedTownSplitTest().road("highway=secondary,maxspeed=60,maxspeed:conditional=30%20%@%20%(Mo-Fr%20%07:00-17:00%20%AND%20%school)",
                                           [16.0, 16.002, 16.01, 16.02])
         self.assertEqual(len(_build_roads_from([road], SignedTownSplitTest.VILLAGE)), 2)
         self.assertEqual({k: v - before[k] for k, v in build.CONDITIONAL_UNREAD.items()},
-                         {"days": 1, "season": 0, "other": 0})
+                         {"days": 1, "season": 0, "other": 0, "higher": 0})
 
 
 class SignedTownSplitTest(unittest.TestCase):

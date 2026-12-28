@@ -74,20 +74,30 @@ def variable_signs(tags):
     F-0756: also "maxspeed:type=signals" and lists like "signals;130"."""
     return any(_variable(tags.get(k, "")) for k in ("maxspeed", "maxspeed:forward", "maxspeed:backward", "maxspeed:type"))
 
+VARIABLE_WORD_RE = re.compile(r"\b(?:signals|variable)\b", re.I)
+# Tags that may give a part of the road (a direction, a lane) or a motorcycle its own number.
+OWN_LIMIT_RE = re.compile(r"maxspeed:(?:forward|backward|lanes|motorcycle)(?::forward|:backward)?")
+
 def no_limit(tags, kind):
     """Z-034: why a motorway piece has no limit number – "variable" (only variable signs, they may show 80 or 120),
     "none" (mapped as having no general limit, German Autobahn) or None (not known). The apps must never take the
-    other two for "none", so variable signs come first and "none" needs an explicit tag, a country without a general
-    motorway limit and no condition that the build can not read."""
+    other two for "none", so variable signs in any maxspeed tag come first (also source:maxspeed=signals and notes),
+    and "none" needs an explicit tag, a country without a general motorway limit, no other number for a direction, a
+    lane or motorcycles, and no condition that the build can not read."""
     if kind.replace("_link", "") != "motorway":
         return None
-    if variable_signs(tags) or tags.get("maxspeed:variable", "no").lower() != "no" \
-            or "maxspeed:variable:max" in tags or "maxspeed:variable:default" in tags:
+    if tags.get("maxspeed:variable", "no").lower() != "no" or "maxspeed:variable:max" in tags \
+            or "maxspeed:variable:default" in tags \
+            or any("maxspeed" in key and VARIABLE_WORD_RE.search(value) for key, value in tags.items()):
         return "variable"
-    if tags.get("maxspeed", "").strip().lower() == "none" and RULES.get("motorway") is None \
-            and not unread_conditions(tags):
-        return "none"
-    return None
+    if tags.get("maxspeed", "").strip().lower() != "none" or RULES.get("motorway") is not None:
+        return None
+    if any(OWN_LIMIT_RE.fullmatch(key) and set(re.split(r"[|;\s]+", value.lower())) - {"none", ""}
+           for key, value in tags.items()):
+        return None
+    if unread_conditions(tags) or len(_conditions(tags)) != tags.get("maxspeed:conditional", "").count("@"):
+        return None
+    return "none"
 
 ZONE_RE = re.compile(r"^[a-z]{2}(?:-[a-z0-9]+)?:(?:zone:?)?(\d{1,3})$")  # country code first: not "survey:2020"
 
@@ -200,51 +210,95 @@ def region_rules(lat, lon):
     return dict(RULES, **RULES["regions"][code]) if code else RULES
 
 # --- Conditional limits: "maxspeed:conditional" (time of day, wet road) and the law's wet-road limits ---
-COND_RE = re.compile(r"(\d+)\s*@\s*\(?([^;)]*)\)?")
-HOURS_RE = re.compile(r"\d{1,2}:\d{2}-\d{1,2}:\d{2}")
+COND_RE = re.compile(r"(\d+)\s*@\s*(?:\(([^()]*)\)?|([^;()]*))")  # "30 @ (Mo-Fr 07:00-17:00; PH off)", "80 @ wet"
+_HOURS = r"\d{1,2}:\d{2}-\d{1,2}:\d{2}"
+_DAYS = r"(?:mo|tu|we|th|fr|sa|su|ph|sh)(?:-(?:mo|tu|we|th|fr|sa|su))?"
+_DAYS = rf"{_DAYS}(?:,{_DAYS})*"
+_GROUP = rf"(?:{_DAYS}(?: {_HOURS}(?:,{_HOURS})*)?|{_HOURS}(?:,{_HOURS})*)"
+RULE_RE = re.compile(rf"{_GROUP}(?:,{_GROUP})*")
+OFF_RE = re.compile(r"(?:ph|sh)(?:,(?:ph|sh))* off")
+WEEK = ("mo", "tu", "we", "th", "fr", "sa", "su")
 # Conditions that never concern a motorcycle in the riding season: not read on purpose, not counted as unread.
 NOT_FOR_US_RE = re.compile(r"snow|weight|length|axle|trailer|hgv|goods|bus|hazmat|caravan")
 
 DAYS_RE = re.compile(r"\b(mo|tu|we|th|fr|sa|su|ph|sh)\b")
 SEASON_RE = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|summer|winter|\d{4}")
 # F-0620: conditions that are not read, by the kind (counted once per OSM way, in stats.json and meta.json).
-CONDITIONAL_UNREAD = {"days": 0, "season": 0, "other": 0}
+# "higher": days with a higher limit than the usual one – not given to the apps (a holiday would show too much).
+CONDITIONAL_UNREAD = {"days": 0, "season": 0, "other": 0, "higher": 0}
 
-def _condition(text):
-    return re.sub(r"\s*([-,])\s*", r"\1", text.strip().lower())  # "22:00 - 06:00" = "22:00-06:00"
+def _conditions(tags):
+    """[(value, condition)] of "maxspeed:conditional", lower case, "22:00 - 06:00" as "22:00-06:00"."""
+    return [(int(value), re.sub(r"\s*([-,;])\s*", r"\1", (inside or plain).strip().lower()))
+            for value, inside, plain in COND_RE.findall(tags.get("maxspeed:conditional", ""))]
 
-def daily_hours(condition):
-    """F-0620: ["00:00-06:00", "22:00-24:00"] of a condition with only times of day, else []. Each time goes to the
-    tiles on its own, so every version of the apps can read it."""
-    parts = condition.split(",")
-    return parts if all(HOURS_RE.fullmatch(p) for p in parts) else []
+def week_times(condition):
+    """F-0620: [(days, hours)] of a condition with times of day and days of the week, None when any part of it can not
+    be read (never half of a condition). days = "1111100" from Monday, "" = every day; hours "00:00-24:00" = whole day.
+    "PH off" / "SH off" is left out: the data do not know holidays, the lower limit then stays (the safe side)."""
+    result = []
+    for rule in condition.split(";"):
+        if not rule or OFF_RE.fullmatch(rule):
+            continue
+        if not RULE_RE.fullmatch(rule):
+            return None
+        groups = []  # [days, hours] – days after hours start the next group
+        for part in re.split(r"[ ,]", rule):
+            is_hours = re.fullmatch(_HOURS, part) is not None
+            if not groups or not is_hours and groups[-1][1]:
+                groups.append(([], []))
+            groups[-1][is_hours].append(part)
+        for days, hours in groups:
+            week = _week(days)
+            mask = "".join("1" if day in week else "0" for day in WEEK) if days else ""
+            result += [(mask, h) for h in hours or ["00:00-24:00"]]
+    # only a holiday or school holiday: nothing the week can say
+    return result if result and all(days != "0000000" for days, _ in result) else None
+
+def _week(parts):
+    found = set()
+    for part in parts:
+        first, _, last = part.partition("-")
+        if first not in WEEK:
+            continue  # ph, sh
+        a, b = WEEK.index(first), WEEK.index(last or first)
+        found.update(WEEK[k % 7] for k in range(a, (b if b >= a else b + 7) + 1))
+    return found
 
 def unread_conditions(tags):
     """Kinds of the conditions of "maxspeed:conditional" that may apply to the rider but the build can not read."""
     found = []
-    for _, condition in COND_RE.findall(tags.get("maxspeed:conditional", "")):
-        condition = _condition(condition)
-        if condition == "wet" or daily_hours(condition) or NOT_FOR_US_RE.search(condition):
+    for _, condition in _conditions(tags):
+        if condition == "wet" or week_times(condition) or NOT_FOR_US_RE.search(condition):
             continue
         # a date with days in it is a season
         found.append("season" if SEASON_RE.search(condition) else "days" if DAYS_RE.search(condition) else "other")
     return found
 
 def conditional_limits(tags, limit):
-    """{"wet": 110, "times": [{"limit": 130, "hours": "19:00-06:00"}]} for the road piece (only what differs)."""
-    extra, times = {}, []
-    for value, condition in COND_RE.findall(tags.get("maxspeed:conditional", "")):
-        condition = _condition(condition)
+    """{"wet": 110, "times": [{"limit": 130, "hours": "19:00-06:00"}]} for the road piece (only what differs).
+    F-0620: "timesDays": [{"limit": 30, "days": "1111100", "hours": "07:00-17:00"}] for days of the week, only lower
+    than the usual limit. A key of its own: apps without it skip it and show the usual limit as before."""
+    extra, times, days_times = {}, [], []
+    for value, condition in _conditions(tags):
         if condition == "wet":
-            extra["wet"] = int(value)
-        else:
-            times += [{"limit": int(value), "hours": hours} for hours in daily_hours(condition)]
+            extra["wet"] = value
+            continue
+        for days, hours in week_times(condition) or ():
+            if not days or days == "1111111":
+                times.append({"limit": value, "hours": hours})
+            elif limit is None or value < limit:
+                days_times.append({"limit": value, "days": days, "hours": hours})
+            elif value > limit:
+                CONDITIONAL_UNREAD["higher"] += 1
     if "wet" not in extra and limit:
         wet = RULES.get("wet", {}).get(str(limit))
         if wet:  # only fast limits have a wet value (FR 130→110, 110→100, 90→80; IT; LU)
             extra["wet"] = wet
     if times:
         extra["times"] = times
+    if days_times:
+        extra["timesDays"] = days_times
     return extra
 
 # --- Default (implied) limits for roads without a maxspeed tag (Czech/Slovak rules) ---
@@ -281,12 +335,17 @@ def extract_urban(work):
         if c not in BUILDING_COUNTRIES:
             continue
         try:
+            print(f"Volné místo před budovami: {shutil.disk_usage(work).free / 1e9:.0f} GB")
             subprocess.run(["osmium", "tags-filter", pbf, "w/building", "-o", f"buildings-{c}.pbf", "--overwrite"], check=True)
-            subprocess.run(["osmium", "add-locations-to-ways", f"buildings-{c}.pbf", "-f", "opl,add_metadata=false",
-                            "-o", os.path.join(work, f"buildings-{c}.opl"), "--overwrite"], check=True)
+            # Read through a pipe: as text the buildings of Germany would take over 10 GB of the disk.
+            with subprocess.Popen(["osmium", "add-locations-to-ways", f"buildings-{c}.pbf", "-f", "opl,add_metadata=false"],
+                                  stdout=subprocess.PIPE, text=True, encoding="utf-8") as osmium:
+                dense = _dense_cells(osmium.stdout)
+            if osmium.returncode:
+                raise subprocess.CalledProcessError(osmium.returncode, osmium.args)
             os.remove(f"buildings-{c}.pbf")
-            free = shutil.disk_usage(work).free / 1e9
-            print(f"Budovy: {os.path.getsize(os.path.join(work, f'buildings-{c}.opl')) / 1e9:.1f} GB, volné místo {free:.0f} GB")
+            with open(os.path.join(work, f"buildings-{c}.json"), "w", encoding="utf-8") as f:
+                json.dump(sorted(dense), f)
         except (OSError, subprocess.CalledProcessError) as error:
             raise RuntimeError(f"Budovy se nepodařilo vybrat: {error}") from error
 
@@ -330,32 +389,32 @@ def build_urban_cells(work):
                         _fill_ring(cells, [tuple(p[:2]) for p in polygon[0]])  # outer ring; holes ignored
     landuse = len(cells)
     # Building fallback: a cell with several buildings counts as built-up.
-    for path in sorted(glob.glob(os.path.join(work, "buildings-*.opl"))):
-        dense = _dense_cells(path)
-        cc = os.path.basename(path)[len("buildings-"):-len(".opl")]
+    for path in sorted(glob.glob(os.path.join(work, "buildings-*.json"))):
+        with open(path, encoding="utf-8") as f:
+            dense = {tuple(key) for key in json.load(f)}
+        cc = os.path.basename(path)[len("buildings-"):-len(".json")]
         cells |= _with_town_sign(dense) if BUILDING_COUNTRIES.get(cc) == "signs" else dense
     print(f"Zástavba: {landuse} buněk z ploch, {len(cells) - landuse} navíc podle budov")
     return cells
 
 FIRST_NODE_RE = re.compile(r" Nn-?\d+x(-?[\d.]+)y(-?[\d.]+)")
 
-def _dense_cells(path):
-    """Cells with at least BUILDINGS_PER_CELL buildings (by the first corner of each)."""
+def _dense_cells(lines):
+    """Cells with at least BUILDINGS_PER_CELL buildings (by the first corner of each), from OPL lines."""
     counts = {}
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            if not line.startswith("w"):
+    for line in lines:
+        if not line.startswith("w"):
+            continue
+        m = FIRST_NODE_RE.search(line)  # not parse_line: tens of millions of buildings in Germany
+        if m:
+            lon, lat = float(m.group(1)), float(m.group(2))
+        else:
+            _, _, _, nodes = parse_line(line)
+            lon, lat = next((n[1:] for n in nodes or [] if n[1] is not None and n[2] is not None), (None, None))
+            if lon is None:
                 continue
-            m = FIRST_NODE_RE.search(line)  # not parse_line: tens of millions of buildings in Germany
-            if m:
-                first = (0, float(m.group(1)), float(m.group(2)))
-            else:
-                _, _, _, nodes = parse_line(line)
-                first = next((n for n in nodes or [] if n[1] is not None and n[2] is not None), None)
-            if first is None:
-                continue
-            key = (math.floor(first[1] / CELL_LON), math.floor(first[2] / CELL_LAT))
-            counts[key] = counts.get(key, 0) + 1
+        key = (math.floor(lon / CELL_LON), math.floor(lat / CELL_LAT))
+        counts[key] = counts.get(key, 0) + 1
     return {key for key, count in counts.items() if count >= BUILDINGS_PER_CELL}
 
 def _with_town_sign(dense):
