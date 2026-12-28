@@ -15,7 +15,7 @@ Output (site/v1/):
   meta.json          build time and counts
 Data © OpenStreetMap contributors, ODbL.
 """
-import glob, json, math, os, re, subprocess, sys, time, zlib
+import glob, json, math, os, re, shutil, subprocess, sys, time, zlib
 from collections import defaultdict
 
 import translit
@@ -256,14 +256,17 @@ CELL_LAT, CELL_LON = 0.0009, 0.0013
 # before, so roads there got 90 instead of 50, e.g. Kožušany, Julien 8. 11.).
 URBAN_FILTER = ["a/landuse=residential,retail,commercial"]
 # Fallback where landuse is not drawn at all: many buildings close together = a village. Only for countries with
-# "buildings": true in config/countries.json (F-0712: CZ, SK, HR, HU, SI; building data of all of Europe would be too
-# big for the build – the large countries have built-up areas drawn well).
-def building_countries():
+# "buildings" in config/countries.json: true (F-0712: CZ, SK, HR, HU, SI), or "signs" (F-0618: DE, AT, PL) – there the
+# buildings count only when a town sign stands next to them. Scattered farms and hillside houses are no village: in
+# Styria the plain rule would put 50 on 312 km of open road in one sample, with the signs 27 km.
+def _countries(key):
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "countries.json"), encoding="utf-8") as f:
-        return {c["id"] for c in json.load(f)["countries"] if c.get("buildings")}
+        return {c["id"]: c[key] for c in json.load(f)["countries"] if c.get(key)}
 
-BUILDING_COUNTRIES = building_countries()
+BUILDING_COUNTRIES = _countries("buildings")  # {"cz": True, "de": "signs", ...}
+TOWN_SIGNS = _countries("townSigns")          # {"de": ["DE:310", "DE:311"], ...}
 BUILDINGS_PER_CELL = 4
+SIGN_REACH = 2  # cells (~200 m) between a town sign and the nearest dense cell of the village
 
 def extract_urban(work):
     for pbf in sorted(glob.glob("*.osm.pbf")):
@@ -281,6 +284,9 @@ def extract_urban(work):
             subprocess.run(["osmium", "tags-filter", pbf, "w/building", "-o", f"buildings-{c}.pbf", "--overwrite"], check=True)
             subprocess.run(["osmium", "add-locations-to-ways", f"buildings-{c}.pbf", "-f", "opl,add_metadata=false",
                             "-o", os.path.join(work, f"buildings-{c}.opl"), "--overwrite"], check=True)
+            os.remove(f"buildings-{c}.pbf")
+            free = shutil.disk_usage(work).free / 1e9
+            print(f"Budovy: {os.path.getsize(os.path.join(work, f'buildings-{c}.opl')) / 1e9:.1f} GB, volné místo {free:.0f} GB")
         except (OSError, subprocess.CalledProcessError) as error:
             raise RuntimeError(f"Budovy se nepodařilo vybrat: {error}") from error
 
@@ -324,27 +330,64 @@ def build_urban_cells(work):
                         _fill_ring(cells, [tuple(p[:2]) for p in polygon[0]])  # outer ring; holes ignored
     landuse = len(cells)
     # Building fallback: a cell with several buildings counts as built-up.
-    counts = {}
     for path in sorted(glob.glob(os.path.join(work, "buildings-*.opl"))):
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                if not line.startswith("w"):
-                    continue
-                _, _, _, nodes = parse_line(line)
-                first = next((n for n in nodes or [] if n[1] is not None and n[2] is not None), None)
-                if first is None:
-                    continue
-                key = (math.floor(first[1] / CELL_LON), math.floor(first[2] / CELL_LAT))
-                counts[key] = counts.get(key, 0) + 1
-    cells.update(key for key, count in counts.items() if count >= BUILDINGS_PER_CELL)
+        dense = _dense_cells(path)
+        cc = os.path.basename(path)[len("buildings-"):-len(".opl")]
+        cells |= _with_town_sign(dense) if BUILDING_COUNTRIES.get(cc) == "signs" else dense
     print(f"Zástavba: {landuse} buněk z ploch, {len(cells) - landuse} navíc podle budov")
     return cells
+
+FIRST_NODE_RE = re.compile(r" Nn-?\d+x(-?[\d.]+)y(-?[\d.]+)")
+
+def _dense_cells(path):
+    """Cells with at least BUILDINGS_PER_CELL buildings (by the first corner of each)."""
+    counts = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.startswith("w"):
+                continue
+            m = FIRST_NODE_RE.search(line)  # not parse_line: tens of millions of buildings in Germany
+            if m:
+                first = (0, float(m.group(1)), float(m.group(2)))
+            else:
+                _, _, _, nodes = parse_line(line)
+                first = next((n for n in nodes or [] if n[1] is not None and n[2] is not None), None)
+            if first is None:
+                continue
+            key = (math.floor(first[1] / CELL_LON), math.floor(first[2] / CELL_LAT))
+            counts[key] = counts.get(key, 0) + 1
+    return {key for key, count in counts.items() if count >= BUILDINGS_PER_CELL}
+
+def _with_town_sign(dense):
+    """F-0618: groups of touching dense cells with a town sign within SIGN_REACH cells (load_city_limits first)."""
+    around = range(-SIGN_REACH, SIGN_REACH + 1)
+    todo = []
+    for signs in CITY_LIMITS.values():
+        for lon, lat in signs:
+            cx, cy = math.floor(lon / CELL_LON), math.floor(lat / CELL_LAT)
+            todo += [(cx + dx, cy + dy) for dx in around for dy in around if (cx + dx, cy + dy) in dense]
+    found = set(todo)
+    while todo:
+        cx, cy = todo.pop()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                key = (cx + dx, cy + dy)
+                if key in dense and key not in found:
+                    found.add(key)
+                    todo.append(key)
+    return found
 
 # --- Village / town signs (start and end of a built-up area) ---
 # The legal 50 km/h starts exactly at the sign, so where landuse says the road enters or leaves a built-up
 # area and such a sign stands within 400 m along the road, the change is moved to the sign.
-# CZ: IS 12a/12b, SK: IS 36/IS 37, everywhere also traffic_sign=city_limit.
+# CZ: IS 12a/12b, SK: IS 36/IS 37, everywhere also traffic_sign=city_limit; F-0618: other countries have their codes in
+# config/countries.json "townSigns" (sources in LIMITY-EVROPA.md).
 SIGN_RE = re.compile(r"city_limit|IS ?12[ab]|IS ?3[67]", re.I)
+
+def is_town_sign(values, cc=""):
+    codes = "|".join(re.escape(code) for code in TOWN_SIGNS.get(cc, ()))
+    return bool(SIGN_RE.search(values) or codes and re.search(rf"(?<![\w.])(?:{codes})(?![\w.])", values, re.I))
+
 CITY_LIMITS = defaultdict(list)  # cell -> [(lon, lat)]
 SIGN_CELL = 0.002
 
@@ -355,11 +398,14 @@ def extract_city_limits(work):
             subprocess.run(["osmium", "tags-filter", pbf, "n/traffic_sign", "-f", "opl,add_metadata=false",
                             "-o", os.path.join(work, f"signs-{c}.opl"), "--overwrite"], check=True)
         except (OSError, subprocess.CalledProcessError) as error:
+            if BUILDING_COUNTRIES.get(c) == "signs":  # F-0618: villages there depend on the signs – stop the country
+                raise RuntimeError(f"Značky obcí se nepodařilo vybrat: {error}") from error
             print("Značky obcí se nepodařilo vybrat:", error)
 
 def load_city_limits(work):
     count = 0
     for path in sorted(glob.glob(os.path.join(work, "signs-*.opl"))):
+        cc = os.path.basename(path)[len("signs-"):-len(".opl")]
         with open(path, encoding="utf-8") as f:
             for line in f:
                 if not line.startswith("n"):
@@ -368,7 +414,7 @@ def load_city_limits(work):
                 if x is None or y is None:
                     continue
                 values = " ".join(v for k, v in tags.items() if k.startswith("traffic_sign"))
-                if SIGN_RE.search(values):
+                if is_town_sign(values, cc):
                     CITY_LIMITS[(math.floor(x / SIGN_CELL), math.floor(y / SIGN_CELL))].append((x, y))
                     count += 1
     return count
@@ -917,11 +963,11 @@ def main(work, site):
     out = os.path.join(site, "v1")
     os.makedirs(out, exist_ok=True)
     extract_urban(work)
+    extract_city_limits(work)
+    signs = load_city_limits(work)  # before the built-up area: F-0618
+    print("Značky obcí: %d" % signs)
     URBAN_CELLS.update(build_urban_cells(work))
     print("Zástavba: %d buněk" % len(URBAN_CELLS))
-    extract_city_limits(work)
-    signs = load_city_limits(work)
-    print("Značky obcí: %d" % signs)
     roads, tiles = build_roads(sorted(glob.glob(os.path.join(work, "roads-*.opl"))), out)
     print("Limity: %s" % LIMIT_STATS)
     if LIMIT_STATS["none"] > 0.05 * max(1, sum(LIMIT_STATS.values())):

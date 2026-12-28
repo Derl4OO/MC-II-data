@@ -559,11 +559,65 @@ class BuildingCountriesTest(unittest.TestCase):
     """F-0712: villages by buildings where landuse is missing – the countries come from config/countries.json."""
 
     def test_from_config(self):
-        self.assertEqual(build.BUILDING_COUNTRIES, {"cz", "sk", "hr", "hu", "si"})
+        self.assertEqual(build.BUILDING_COUNTRIES, {"cz": True, "sk": True, "hr": True, "hu": True, "si": True,
+                                                    "de": "signs", "at": "signs", "pl": "signs"})
+        self.assertEqual(set(build.TOWN_SIGNS), {"de", "at", "pl"})
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "countries.json"), encoding="utf-8") as f:
             countries = {c["id"]: c for c in json.load(f)["countries"]}
         for cc in build.BUILDING_COUNTRIES:
             self.assertTrue(countries[cc].get("limits"), cc)  # buildings only change the default limits
+
+
+class TownSignTest(unittest.TestCase):
+    """F-0618: in DE, AT and PL a village without landuse is known by its buildings, but only at a town sign."""
+
+    def tearDown(self):
+        build.CITY_LIMITS.clear()
+
+    def cells(self, cc, sign=None, houses=4, at=(16.0005, 48.0005)):
+        """Built-up cells of a row of 6 touching cells with `houses` buildings each, a sign west of it."""
+        import shutil
+        import tempfile
+        work = tempfile.mkdtemp()
+        build.CITY_LIMITS.clear()
+        try:
+            with open(os.path.join(work, f"buildings-{cc}.opl"), "w", encoding="utf-8") as f:
+                for i in range(6):
+                    for k in range(houses):
+                        x = round(16.0019 + 0.0013 * i + k * 0.0001, 6)
+                        f.write(f"w{i * 100 + k + 1} v1 Tbuilding=yes Nn1x{x}y48.0005,n2x{x}y48.0006,n1x{x}y48.0005\n")
+            with open(os.path.join(work, f"signs-{cc}.opl"), "w", encoding="utf-8") as f:
+                if sign:
+                    f.write(f"n1 v1 Ttraffic_sign={sign} x{at[0]} y{at[1]}\n")
+            build.load_city_limits(work)
+            return build.build_urban_cells(work)
+        finally:
+            shutil.rmtree(work)
+
+    def test_buildings_need_a_sign(self):
+        for cc, codes in (("de", ("city_limit", "DE:310", "DE:311", "DE:310-40")), ("at", ("AT:53.17a", "AT:53.17a;AT:52.10a[30]")),
+                          ("pl", ("PL:D-42", "PL:B-33[40];PL:D-42", "PL:D-43"))):
+            for code in codes:
+                self.assertEqual(len(self.cells(cc, code)), 6, (cc, code))  # the whole village, not only at the sign
+            self.assertEqual(self.cells(cc), set())                       # scattered houses, no sign
+            self.assertEqual(self.cells(cc, codes[0], houses=3), set())   # a sign alone is no village
+            self.assertEqual(self.cells(cc, codes[0], at=(15.99, 48.0005)), set())  # the sign is ~800 m away
+        for cc in ("cz", "hu"):
+            self.assertEqual(len(self.cells(cc)), 6, cc)  # as before: no sign needed
+
+    def test_codes(self):
+        for values, cc, known in (("DE:310", "de", True), ("DE:310", "pl", False), ("DE:3101", "de", False), ("DE:274", "de", False),
+                                  ("AT:53.17a", "at", True), ("AT:53.17", "at", False), ("AT:53x17a", "at", False),
+                                  ("PL:D-42", "pl", True), ("PL:D-4", "pl", False), ("PL:E-17a", "pl", False),
+                                  ("city_limit", "fr", True), ("IS 12a", "cz", True), ("CZ:IS12b", "cz", True)):
+            self.assertEqual(build.is_town_sign(values, cc), known, (values, cc))
+
+    def test_limit_in_the_village(self):
+        road = SignedTownSplitTest().road("highway=tertiary", [16.002, 16.004, 16.006, 16.04, 16.05]).replace("48.0001", "48.0005")
+        with_sign = _build_roads_from([road], self.cells("at", "AT:53.17a"), "at")
+        self.assertEqual([with_sign[i]["limit"] for i in sorted(with_sign)], [50, 100])
+        without = _build_roads_from([road], self.cells("at") | {(0, 0)}, "at")
+        self.assertEqual([r["limit"] for r in without.values()], [100])
 
 
 class TownFlagTest(unittest.TestCase):

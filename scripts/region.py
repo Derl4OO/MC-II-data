@@ -28,7 +28,7 @@ import moto_tiles  # noqa: E402
 import osm_addresses  # noqa: E402
 import rounds  # noqa: E402
 
-CHECKED = ("pois", "sights", "fuel", "curvesKm", "roads", "addresses", "cams", "urbanCells")
+CHECKED = ("pois", "sights", "fuel", "curvesKm", "roads", "addresses", "cams", "urbanCells", "citySigns")
 DROP = 0.6  # a count below 60 % of the previous build means broken input data
 NONE_RISE = 0.05  # F-0508: share of road pieces without any limit may grow by at most 5 percentage points
 
@@ -87,10 +87,13 @@ def run(cc, work, out):
                             "--geometry-types=polygon", "--overwrite"], check=True)
             stats["regionCells"] = build.load_regions(os.path.join(work, "regions.geojson"))
         build.extract_urban(work)
+        build.extract_city_limits(work)
+        stats["citySigns"] = build.load_city_limits(work)  # before the built-up area: F-0618
         build.URBAN_CELLS.update(build.build_urban_cells(work))
         stats["urbanCells"] = len(build.URBAN_CELLS)
-        build.extract_city_limits(work)
-        build.load_city_limits(work)
+        buildings = os.path.join(work, f"buildings-{cc}.opl")
+        if os.path.exists(buildings):  # gigabytes in the large countries
+            os.remove(buildings)
         stats["roads"], _ = build.build_roads([os.path.join(work, f"roads-{cc}.opl")], out)
         stats["limits"] = dict(build.LIMIT_STATS)
         stats["noLimit"] = dict(build.NO_LIMIT_STATS)
