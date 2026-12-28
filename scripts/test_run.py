@@ -329,6 +329,26 @@ class OsmTimestampTest(InFolder):
             read.assert_called_once_with("cz.osm.pbf")
             self.assertEqual(stats.get("osmTimestamp", "no key"), date or "no key")
 
+    def test_signs_before_the_built_up_area(self):
+        """F-0618: buildings count only at a town sign in some countries, so the signs are loaded first."""
+        fake = mock.Mock()
+        fake.build_points.return_value = fake.build_sights.return_value = 1
+        fake.poi_rows.return_value, fake.build_roads.return_value = [], (5, 1)
+        fake.RULES, fake.URBAN_CELLS = {}, set()
+        fake.load_city_limits.return_value, fake.build_urban_cells.return_value = 7, {(1, 1)}
+        fake.LIMIT_STATS = {"signed": 90, "implied": 5, "none": 5}
+        fake.NO_LIMIT_STATS = {"none": 3, "variable": 1, "unknown": 1}
+        fake.CONDITIONAL_UNREAD = {"days": 40, "season": 0, "other": 0}
+        with mock.patch.object(region, "build", fake), mock.patch.object(region, "osmium"), \
+                mock.patch.object(region, "country", return_value={"id": "cz", "limits": True}), \
+                mock.patch.object(region.moto_tiles, "read_curves", return_value=[]), \
+                mock.patch.object(region, "osm_timestamp", return_value=None):
+            stats = region.run("cz", "work", "out")
+        order = [c[0] for c in fake.mock_calls]
+        self.assertLess(order.index("load_city_limits"), order.index("build_urban_cells"))
+        self.assertEqual((stats["citySigns"], stats["noLimit"]["variable"], stats["conditionalUnread"]["days"]), (7, 1, 40))
+        self.assertAlmostEqual(region.none_share(stats), 0.05)  # the new counts stay out of the check
+
     def test_kept_country_keeps_its_date(self):
         os.makedirs("accepted/hr")
         with open("accepted/hr/stats.json", "w") as f:
