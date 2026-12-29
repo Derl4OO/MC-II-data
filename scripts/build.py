@@ -382,6 +382,7 @@ def _fill_ring(cells, pts):
 
 def build_urban_cells(work):
     cells = set()
+    SIGN_VILLAGE_CELLS.clear()
     for path in sorted(glob.glob(os.path.join(work, "urban-*.geojsonseq"))):
         with open(path, encoding="utf-8") as f:
             for line in f:
@@ -404,7 +405,10 @@ def build_urban_cells(work):
         with open(path, encoding="utf-8") as f:
             dense = {tuple(key) for key in json.load(f)}
         cc = os.path.basename(path)[len("buildings-"):-len(".json")]
-        cells |= _with_town_sign(dense) if BUILDING_COUNTRIES.get(cc) == "signs" else dense
+        if BUILDING_COUNTRIES.get(cc) == "signs":
+            dense = _with_town_sign(dense)
+            SIGN_VILLAGE_CELLS.update(dense - cells)
+        cells |= dense
     print(f"Zástavba: {landuse} buněk z ploch, {len(cells) - landuse} navíc podle budov")
     return cells
 
@@ -589,6 +593,9 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
     return rules.get("rural")
 
 URBAN_CELLS = set()
+# F-0618: the part of URBAN_CELLS known only from buildings at a town sign (DE, AT, PL). Not used for trunk roads and
+# motorroads: they pass houses without entering the village (DE 25 km of them would get 50 instead of 100).
+SIGN_VILLAGE_CELLS = set()
 # Quality check written to meta.json: road pieces with a posted limit, with a default limit, and without any.
 LIMIT_STATS = {"signed": 0, "implied": 0, "none": 0}
 # Z-034: motorway pieces without a number, by the reason. Kept apart: region.none_share adds up LIMIT_STATS.
@@ -642,6 +649,7 @@ def piece_id(wid, k, count):
     return wid * 100 + k if k < 100 else 10**15 + wid * 10000 + k
 
 def build_roads(files, out_dir):
+    fast_cells = URBAN_CELLS - SIGN_VILLAGE_CELLS
     tiles = defaultdict(dict)  # tile -> {way id: json}
     count, over_100 = 0, 0
     for path in files:
@@ -662,7 +670,9 @@ def build_roads(files, out_dir):
                 signed = speed_limit(tags, "") is not None
                 # F-0763: built-up area (after the village signs) along the road – the apps take "town" from here
                 # instead of guessing it from a 50 limit (wrong in AL 40, GR 30 and on a signed 50 outside villages).
-                flags = snap_to_signs([is_urban(URBAN_CELLS, lons[i], lats[i]) for i in range(len(nodes))], lons, lats) \
+                fast = kind.replace("_link", "") == "trunk" or tags.get("motorroad") == "yes"
+                cells = fast_cells if fast else URBAN_CELLS
+                flags = snap_to_signs([is_urban(cells, lons[i], lats[i]) for i in range(len(nodes))], lons, lats) \
                     if URBAN_CELLS else None
                 base = kind.replace("_link", "")
                 street = base in ("residential", "living_street")

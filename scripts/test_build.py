@@ -626,6 +626,17 @@ class TownSignTest(unittest.TestCase):
         without = _build_roads_from([road], self.cells("at") | {(0, 0)}, "at")
         self.assertEqual([r["limit"] for r in without.values()], [100])
 
+    def test_not_on_trunk_roads_and_motorroads(self):
+        """A bypass next to the houses of a village known only from buildings keeps its limit; with landuse as before."""
+        cells = self.cells("de", "DE:310")
+        for tags, limit in (("highway=trunk", 100), ("highway=trunk_link", 100), ("highway=primary,motorroad=yes", 100),
+                            ("highway=primary", 50)):
+            road = SignedTownSplitTest().road(tags, [16.002, 16.004, 16.006]).replace("48.0001", "48.0005")
+            self.assertEqual({r["limit"] for r in _build_roads_from([road], cells, "de").values()}, {limit}, tags)
+            build.SIGN_VILLAGE_CELLS.clear()  # the same cells from landuse
+            self.assertEqual({r["limit"] for r in _build_roads_from([road], cells, "de").values()}, {50}, tags)
+            build.SIGN_VILLAGE_CELLS.update(cells)
+
 
 class TownFlagTest(unittest.TestCase):
     """F-0763: every piece of road says whether it is in a built-up area; works with any urban limit (Z4: a country
