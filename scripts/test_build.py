@@ -731,6 +731,7 @@ class NoLimitTest(unittest.TestCase):
                 ({"maxspeed": "none", "maxspeed:forward:conditional": "120 @ (22:00-06:00)"}, "motorway", None),
                 ({"maxspeed": "none", "maxspeed:lanes:conditional": "none|120 @ (06:00-20:00)"}, "motorway", None),
                 ({"maxspeed": "none", "maxspeed:hgv:conditional": "60 @ (22:00-06:00)"}, "motorway", "none"),
+                ({"maxspeed": "none", "maxspeed:conditional": "120 @ (22:00-06:00; Oct-Mar)"}, "motorway", None),
                 ({"maxspeed": "none", "maxspeed:conditional": "DE:urban @ (06:00-20:00)"}, "motorway", None),
                 ({}, "motorway", None),
                 ({"maxspeed:type": "DE:motorway"}, "motorway", None),
@@ -776,6 +777,10 @@ class ConditionalLimitTest(unittest.TestCase):
         self.assertEqual(self.times("30 @ (Mo-Fr 07:00-17:00)"), [])  # not here: older apps know no days
         self.assertEqual(self.times("30 @ (Mo-Su 07:00-17:00)"), [(30, "07:00-17:00")])
         self.assertEqual(self.times("30 @ (07:00-12:00 AND school_days)"), [])
+        # a later part that can not be read: the hours before it stay, as before F-0620
+        for later in ("Oct-Mar", "wet", "Dec 25 off"):
+            self.assertEqual(self.times(f"30 @ (22:00-06:00; {later})"), [(30, "22:00-06:00")], later)
+            self.assertEqual(len(build.unread_conditions({"maxspeed:conditional": f"30 @ (22:00-06:00; {later})"})), 1)
 
     def test_days(self):
         def days(value, limit=50):
@@ -798,9 +803,10 @@ class ConditionalLimitTest(unittest.TestCase):
         self.assertEqual(days("30 @ (Mo-Fr 07:00-17:00; Oct-Mar 08:00-16:00)"), [])  # never half of a condition
         self.assertEqual(days("30 @ PH"), [])
         self.assertEqual(days("100 @ (Mo-Fr 06:00-10:00)", None), [(100, "1111100", "06:00-10:00")])  # no general limit
-        before = build.CONDITIONAL_UNREAD["higher"]
         self.assertEqual(days("70 @ (Sa,Su)"), [])  # never higher than the usual limit
-        self.assertEqual(build.CONDITIONAL_UNREAD["higher"], before + 1)
+        for value, limit, higher in (("70 @ (Sa,Su)", 50, True), ("70 @ (Sa,Su)", None, False),
+                                     ("30 @ (Sa,Su)", 50, False), ("70 @ (22:00-06:00)", 50, False)):
+            self.assertEqual(build.higher_days({"maxspeed:conditional": value}, limit), higher, (value, limit))
 
     def test_unread(self):
         for value, kinds in (("30 @ (Mo-Fr 07:00-17:00; PH off)", []), ("50 @ SH", ["days"]),
@@ -817,6 +823,11 @@ class ConditionalLimitTest(unittest.TestCase):
         self.assertEqual(len(_build_roads_from([road], SignedTownSplitTest.VILLAGE)), 2)
         self.assertEqual({k: v - before[k] for k, v in build.CONDITIONAL_UNREAD.items()},
                          {"days": 1, "season": 0, "other": 0, "higher": 0})
+        before = dict(build.CONDITIONAL_UNREAD)
+        road = road.replace("30%20%@%20%(Mo-Fr%20%07:00-17:00%20%AND%20%school)", "70%20%@%20%(Sa%2c%Su)")
+        self.assertEqual(len(_build_roads_from([road], SignedTownSplitTest.VILLAGE)), 2)
+        self.assertEqual({k: v - before[k] for k, v in build.CONDITIONAL_UNREAD.items()},
+                         {"days": 0, "season": 0, "other": 0, "higher": 1})
 
 
 class SignedTownSplitTest(unittest.TestCase):

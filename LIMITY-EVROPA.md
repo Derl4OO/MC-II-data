@@ -69,7 +69,7 @@ Obě jsou v dílu silnice (`roads/<x>_<y>.bin`), obě nepovinná. Verze, které 
 - `days`: 7 znaků, pondělí až neděle, `1` = platí. `hours`: `HH:MM-HH:MM`, konec už neplatí, celý den = `00:00-24:00`.
 - Čas přes půlnoc (`22:00-06:00`) patří ke dni, kdy začal: v sobotu ve 2:00 platí záznam s pátkem.
 - Den a čas podle místního času silnice.
-- Výsledný limit: spočítat jako dosud (`times`, pak `wet`, pak `limit`). Když platí i některý záznam `timesDays`, použít nižší z obou. Když dosavadní výpočet nedá nic, platí `timesDays`.
+- Výsledný limit: spočítat jako dosud (`times`, pak `wet`, pak `limit`). Pak vzít všechny záznamy `timesDays`, které právě platí (může jich být víc najednou), a použít nejnižší číslo z nich a z dosavadního výsledku. Když dosavadní výpočet nedá nic, platí `timesDays`.
 - Je vždy nižší než `limit`, nebo je `limit` prázdný. Svátky a prázdniny data neznají, i tehdy se ukáže nižší limit.
 
 Mezipaměť silnic v iPhonu ukládá jen pole, která aplikace zná: s novou verzí je potřeba zvýšit `cacheRule`.

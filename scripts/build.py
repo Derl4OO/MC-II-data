@@ -256,6 +256,18 @@ def week_times(condition):
                 result += [(mask, h) for h in hours or ["00:00-24:00"]]
     return result or None  # None also for "PH" or "SH" alone: nothing the week can say
 
+def _first_hours(condition):
+    """The hours before the first ";" when a later part can not be read ("22:00-06:00;oct-mar", "06:00-20:00;dec 25 off"):
+    they were always read as every day, so F-0620 must not lose them. Still counted as unread."""
+    hours = condition.split(";")[0]
+    return [("", hours)] if re.fullmatch(_HOURS, hours) else []
+
+def higher_days(tags, limit):
+    """A condition for days of the week has a higher limit than the usual one – not given to the apps."""
+    return limit is not None and any(
+        value > limit and days not in ("", "1111111")
+        for value, condition in _conditions(tags) for days, _ in week_times(condition) or ())
+
 def _week(parts):
     found = set()
     for part in parts:
@@ -285,13 +297,11 @@ def conditional_limits(tags, limit):
         if condition == "wet":
             extra["wet"] = value
             continue
-        for days, hours in week_times(condition) or ():
+        for days, hours in week_times(condition) or _first_hours(condition):
             if not days or days == "1111111":
                 times.append({"limit": value, "hours": hours})
             elif limit is None or value < limit:
                 days_times.append({"limit": value, "days": days, "hours": hours})
-            elif value > limit:
-                CONDITIONAL_UNREAD["higher"] += 1
     if "wet" not in extra and limit:
         wet = RULES.get("wet", {}).get(str(limit))
         if wet:  # only fast limits have a wet value (FR 130→110, 110→100, 90→80; IT; LU)
@@ -690,6 +700,8 @@ def build_roads(files, out_dir):
                 over_100 += len(pieces) > 100
                 for unread in unread_conditions(tags):
                     CONDITIONAL_UNREAD[unread] += 1
+                # Once per road, not per piece: a road split at village signs is still one road.
+                CONDITIONAL_UNREAD["higher"] += any(higher_days(tags, piece[2]) for piece in pieces)
                 for k, (a, b, piece_limit, town) in enumerate(pieces):
                     pid = piece_id(wid, k, len(pieces))
                     piece = {"id": pid, "nodes": [n[0] for n in nodes[a:b + 1]], "lats": lats[a:b + 1], "lons": lons[a:b + 1],
