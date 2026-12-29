@@ -1,5 +1,5 @@
 {
- "_info": "Země dat MotoCesty. Přidat zemi = přidat řádek (id = kód země, geofabrik = cesta na download.geofabrik.de). limits: true jen když jsou v config/limits.json ověřená zákonná pravidla. translit (Z-028): jazyk úředního přepisu do latinky pro názvy v jiném písmu (sr, mk, bg, el – pravidla v config/translit.json, oddíl official); bez klíče = jen latinka. buildings (F-0712): obec i podle hustoty budov tam, kde chybí zakreslená zástavba (delší sestavení; B2 zapne Balkánu). bbox (Z-013): [jih, západ, sever, východ] – podle něj aplikace hledají místa, adresy a radary v okolí; zveřejní se jako v1/countries.json.",
+ "_info": "Země dat MotoCesty. Přidat zemi = přidat řádek (id = kód země, geofabrik = cesta na download.geofabrik.de). limits: true jen když jsou v config/limits.json ověřená zákonná pravidla. translit (Z-028): jazyk úředního přepisu do latinky pro názvy v jiném písmu (sr, mk, bg, el – pravidla v config/translit.json, oddíl official); bez klíče = jen latinka. buildings (F-0712): obec i podle hustoty budov tam, kde chybí zakreslená zástavba (delší sestavení; B2 zapne Balkánu); hodnota signs = budovy jen u značky obce (F-0618: DE, AT, PL). townSigns: kódy značek začátku a konce obce v OSM (zdroje v LIMITY-EVROPA.md). bbox (Z-013): [jih, západ, sever, východ] – podle něj aplikace hledají místa, adresy a radary v okolí; zveřejní se jako v1/countries.json.",
  "countries": [
   {
    "id": "cz",
@@ -32,6 +32,11 @@
    "name": "Polsko",
    "geofabrik": "europe/poland",
    "limits": true,
+   "buildings": "signs",
+   "townSigns": [
+    "PL:D-42",
+    "PL:D-43"
+   ],
    "bbox": [
     49.0,
     14.1,
@@ -44,6 +49,11 @@
    "name": "Německo",
    "geofabrik": "europe/germany",
    "limits": true,
+   "buildings": "signs",
+   "townSigns": [
+    "DE:310",
+    "DE:311"
+   ],
    "bbox": [
     47.3,
     5.9,
@@ -56,6 +66,11 @@
    "name": "Rakousko",
    "geofabrik": "europe/austria",
    "limits": true,
+   "buildings": "signs",
+   "townSigns": [
+    "AT:53.17a",
+    "AT:53.17b"
+   ],
    "bbox": [
     46.4,
     9.5,

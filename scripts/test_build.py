@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Small tests of speed limit parsing (python3 -m unittest discover -s scripts -p 'test_*.py')."""
 import json
+import math
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
@@ -559,11 +561,100 @@ class BuildingCountriesTest(unittest.TestCase):
     """F-0712: villages by buildings where landuse is missing – the countries come from config/countries.json."""
 
     def test_from_config(self):
-        self.assertEqual(build.BUILDING_COUNTRIES, {"cz", "sk", "hr", "hu", "si"})
+        self.assertEqual(build.BUILDING_COUNTRIES, {"cz": True, "sk": True, "hr": True, "hu": True, "si": True,
+                                                    "de": "signs", "at": "signs", "pl": "signs"})
+        self.assertEqual(set(build.TOWN_SIGNS), {"de", "at", "pl"})
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "countries.json"), encoding="utf-8") as f:
             countries = {c["id"]: c for c in json.load(f)["countries"]}
         for cc in build.BUILDING_COUNTRIES:
             self.assertTrue(countries[cc].get("limits"), cc)  # buildings only change the default limits
+
+
+class TownSignTest(unittest.TestCase):
+    """F-0618: in DE, AT and PL a village without landuse is known by its buildings, but only at a town sign."""
+
+    def tearDown(self):
+        build.CITY_LIMITS.clear()
+
+    def cells(self, cc, sign=None, houses=4, at=(16.0005, 48.0005), landuse=False, also=None):
+        """Built-up cells of a row of 6 touching cells with `houses` buildings each, a sign west of it."""
+        import shutil
+        import tempfile
+        work = tempfile.mkdtemp()
+        build.CITY_LIMITS.clear()
+        try:
+            lines = []
+            for i in range(6):
+                for k in range(houses):
+                    x = round(16.0019 + 0.0013 * i + k * 0.0001, 6)
+                    lines.append(f"w{i * 100 + k + 1} v1 Tbuilding=yes Nn1x{x}y48.0005,n2x{x}y48.0006,n1x{x}y48.0005\n")
+            with open(os.path.join(work, f"buildings-{cc}.json"), "w", encoding="utf-8") as f:
+                json.dump(sorted(build._dense_cells(lines)), f)
+            if also:  # the same buildings in the file of another country
+                shutil.copy(os.path.join(work, f"buildings-{cc}.json"), os.path.join(work, f"buildings-{also}.json"))
+            if landuse:
+                ring = [[16.0, 48.0], [16.02, 48.0], [16.02, 48.002], [16.0, 48.002], [16.0, 48.0]]
+                with open(os.path.join(work, f"urban-{cc}.geojsonseq"), "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"geometry": {"type": "Polygon", "coordinates": [ring]}}) + "\n")
+            with open(os.path.join(work, f"signs-{cc}.opl"), "w", encoding="utf-8") as f:
+                if sign:
+                    f.write(f"n1 v1 Ttraffic_sign={sign} x{at[0]} y{at[1]}\n")
+            build.load_city_limits(work)
+            return build.build_urban_cells(work)
+        finally:
+            shutil.rmtree(work)
+
+    def test_first_known_corner(self):
+        lines = [f"w{k} v1 Tbuilding=yes,name=N%20%Nn5 Nn1,n2x16.0019y48.0005,n3x17.0y49.0\n" for k in range(1, 5)]
+        self.assertEqual(build._dense_cells(lines), {(12309, 53333)})
+        self.assertEqual(build._dense_cells(["w1 v1 Tbuilding=yes Nn1,n2\n"] * 4), set())  # no position at all
+
+    def test_buildings_need_a_sign(self):
+        for cc, codes in (("de", ("city_limit", "DE:310", "DE:311", "DE:310-40")), ("at", ("AT:53.17a", "AT:53.17a;AT:52.10a[30]")),
+                          ("pl", ("PL:D-42", "PL:B-33[40];PL:D-42", "PL:D-43"))):
+            for code in codes:
+                self.assertEqual(len(self.cells(cc, code)), 6, (cc, code))  # the whole village, not only at the sign
+            self.assertEqual(self.cells(cc), set())                       # scattered houses, no sign
+            self.assertEqual(self.cells(cc, codes[0], houses=3), set())   # a sign alone is no village
+            self.assertEqual(self.cells(cc, codes[0], at=(15.99, 48.0005)), set())  # the sign is ~800 m away
+        for cc in ("cz", "hu"):
+            self.assertEqual(len(self.cells(cc)), 6, cc)  # as before: no sign needed
+
+    def test_codes(self):
+        for values, cc, known in (("DE:310", "de", True), ("DE:310", "pl", False), ("DE:3101", "de", False), ("DE:274", "de", False),
+                                  ("AT:53.17a", "at", True), ("AT:53.17", "at", False), ("AT:53x17a", "at", False),
+                                  ("PL:D-42", "pl", True), ("PL:D-4", "pl", False), ("PL:E-17a", "pl", False),
+                                  ("city_limit", "fr", True), ("IS 12a", "cz", True), ("CZ:IS12b", "cz", True)):
+            self.assertEqual(build.is_town_sign(values, cc), known, (values, cc))
+
+    def test_limit_in_the_village(self):
+        road = SignedTownSplitTest().road("highway=tertiary", [16.002, 16.004, 16.006, 16.04, 16.05]).replace("48.0001", "48.0005")
+        with_sign = _build_roads_from([road], self.cells("at", "AT:53.17a"), "at")
+        self.assertEqual([with_sign[i]["limit"] for i in sorted(with_sign)], [50, 100])
+        without = _build_roads_from([road], self.cells("at") | {(0, 0)}, "at")
+        self.assertEqual([r["limit"] for r in without.values()], [100])
+
+    def test_not_on_roads_that_pass_villages(self):
+        """A bypass next to the houses of a village known only from buildings keeps its limit; with landuse as before."""
+        self.addCleanup(build.SIGN_VILLAGE_CELLS.clear)
+        for landuse in (False, True):
+            cells = self.cells("de", "DE:310", landuse=landuse)
+            for tags, limit in (("highway=trunk,oneway=yes", 100), ("highway=trunk_link", 100), ("highway=primary,motorroad=yes", 100),
+                                ("highway=trunk", 50), ("highway=trunk,junction=roundabout", 50), ("highway=primary,oneway=yes", 50)):
+                road = SignedTownSplitTest().road(tags, [16.002, 16.004, 16.006]).replace("48.0001", "48.0005")
+                limits = {r["limit"] for r in _build_roads_from([road], cells, "de").values()}
+                self.assertEqual(limits, {50 if landuse else limit}, (tags, landuse))
+
+    def test_cells_only_at_signs(self):
+        self.addCleanup(build.SIGN_VILLAGE_CELLS.clear)
+        self.assertEqual(self.cells("at", "AT:53.17a"), build.SIGN_VILLAGE_CELLS)
+        self.cells("at", "AT:53.17a", landuse=True)
+        self.assertEqual(build.SIGN_VILLAGE_CELLS, set())  # landuse knows them too
+        self.cells("at", "AT:53.17a", also="cz")
+        self.assertEqual(build.SIGN_VILLAGE_CELLS, set())  # and so does a country with the plain rule
+        for cc in ("cz", "hu"):
+            self.assertEqual(len(self.cells(cc)), 6)
+            self.assertEqual(build.SIGN_VILLAGE_CELLS, set(), cc)
 
 
 class TownFlagTest(unittest.TestCase):
@@ -609,14 +700,14 @@ class TownFlagTest(unittest.TestCase):
             shutil.rmtree(work)
 
 
-def _build_roads_from(lines, cells):
+def _build_roads_from(lines, cells, cc="cz"):
     """Builds the roads of the OPL lines with the given built-up cells; returns {id: road}."""
     import shutil
     import tempfile
     import merge
     work = tempfile.mkdtemp()
     try:
-        build.set_country("cz")
+        build.set_country(cc)
         build.URBAN_CELLS.update(cells)
         opl = os.path.join(work, "roads.opl")
         with open(opl, "w", encoding="utf-8") as f:
@@ -630,6 +721,350 @@ def _build_roads_from(lines, cells):
         build.URBAN_CELLS.clear()
         build.set_country("cz")
         shutil.rmtree(work)
+
+
+class OneSignTest(unittest.TestCase):
+    """F-1316: with one town sign mapped, both ends of the village moved to it and the village was gone (90 not 50)."""
+    STEP = 0.0005  # ~37 m; built-up around nodes 10–20 (~370 m) of a straight road
+
+    def setUp(self):
+        self.addCleanup(build.CITY_LIMITS.clear)
+
+    def town(self, villages, signs, ways=((0, 40),), reverse=(), classes=None):
+        """Nodes in town after the build, for a road of 41 nodes cut into ways at the given nodes."""
+        build.CITY_LIMITS.clear()
+        for i in signs:
+            x, y = 16 + i * self.STEP, 48.0001
+            build.CITY_LIMITS[(math.floor(x / build.SIGN_CELL), math.floor(y / build.SIGN_CELL))].append((x, y))
+        lines = []
+        for w, (a, b) in enumerate(ways):
+            order = range(b, a - 1, -1) if w in reverse else range(a, b + 1)
+            nodes = ",".join(f"n{i + 1}x{16 + i * self.STEP:.4f}y48.0001" for i in order)
+            lines.append(f"w{w + 1} v1 Thighway={(classes or {}).get(w, 'tertiary')} N{nodes}")
+        raw = lambda cells, lon, lat: any(a <= round((lon - 16) / self.STEP) <= b for a, b in villages)
+        with mock.patch.object(build, "is_urban", raw):
+            roads = _build_roads_from(lines, {(0, 0)})
+        parts = {tuple(sorted((a - 1, b - 1))) for r in roads.values() if r["limit"] == 50
+                 for a, b in zip(r["nodes"], r["nodes"][1:])}
+        self.assertEqual(parts, {tuple(sorted((a - 1, b - 1))) for r in roads.values() if r["town"]
+                                 for a, b in zip(r["nodes"], r["nodes"][1:])})
+        runs = []
+        for a, b in sorted(parts):
+            if runs and runs[-1][1] == a:
+                runs[-1][1] = b
+            else:
+                runs.append([a, b])
+        return [tuple(run) for run in runs]
+
+    def test_no_sign(self):
+        self.assertEqual(self.town([(10, 20)], []), [(10, 21)])
+
+    def test_sign_at_the_entry(self):
+        for sign in (8, 10, 12):
+            (a, b), = self.town([(10, 20)], [sign])
+            self.assertAlmostEqual(a, sign, delta=1, msg=sign)
+            self.assertEqual(b, 21, sign)
+
+    def test_sign_at_the_exit(self):
+        for sign in (18, 21, 23):
+            (a, b), = self.town([(10, 20)], [sign])
+            self.assertEqual(a, 10, sign)
+            self.assertAlmostEqual(b, sign, delta=1, msg=sign)
+
+    def test_sign_in_the_middle_keeps_a_half(self):
+        (a, b), = self.town([(10, 20)], [15])
+        self.assertGreaterEqual(b - a, 5)
+
+    def test_two_signs(self):
+        (a, b), = self.town([(10, 20)], [8, 23])
+        self.assertAlmostEqual(a, 8, delta=1)
+        self.assertAlmostEqual(b, 23, delta=1)
+
+    def test_two_villages_close_together(self):
+        for sign in (14, 16, 18):
+            # the 150 m between them stay town as before F-1316 (the lower limit), nothing of either village is lost
+            self.assertEqual(self.town([(6, 14), (19, 28)], [sign]), [(6, 29)], sign)
+        # each with its own signs
+        first, second = self.town([(6, 14), (19, 28)], [5, 15, 18, 30])
+        for got, sign in zip((*first, *second), (5, 15, 18, 30)):
+            self.assertAlmostEqual(got, sign, delta=1)
+
+    def test_gap_behind_the_sign_stays_filled(self):
+        # houses drawn with a gap right behind the entry sign: town from the sign on, as before F-1316
+        self.assertEqual(self.town([(10, 12), (15, 28)], [9]), [(9, 29)])
+
+    def test_village_on_two_ways(self):
+        for reverse in ((), (0,), (1,), (0, 1)):
+            # cut at the entry sign: the first way is out of town, the village stays on the second one
+            (a, b), = self.town([(10, 20)], [10], [(0, 10), (10, 40)], reverse)
+            self.assertAlmostEqual(a, 10, delta=1, msg=reverse)
+            self.assertAlmostEqual(b, 21, delta=1, msg=reverse)
+            # cut inside the village, the sign near the entry
+            (a, b), = self.town([(10, 20)], [11], [(0, 13), (13, 40)], reverse)
+            self.assertAlmostEqual(a, 11, delta=1, msg=reverse)
+            self.assertAlmostEqual(b, 21, delta=1, msg=reverse)
+            # a short way in the middle: the road is followed over it
+            (a, b), = self.town([(10, 20)], [12], [(0, 12), (12, 14), (14, 40)], reverse)
+            self.assertAlmostEqual(a, 12, delta=1, msg=reverse)
+            self.assertAlmostEqual(b, 21, delta=1, msg=reverse)
+
+    def test_exit_sign_at_the_cut(self):
+        # the village is before the cut, houses drawn 4 nodes behind its exit sign: 50 ends at the sign as before
+        for reverse in ((), (0,), (1,), (0, 1)):
+            (a, b), = self.town([(2, 20)], [16], [(0, 16), (16, 40)], reverse)
+            self.assertAlmostEqual(b, 16, delta=1, msg=reverse)
+
+    def test_crossroads_with_nodes_far_apart(self):
+        """The Polish village of F-1316 (51.955, 23.382): D-42 and D-43 at a crossroads, 180 m of the village east of it
+        and 380 m west, the last node before the village 250 m further."""
+        x = lambda metres: 23.380771 + metres / (111320 * math.cos(math.radians(51.95483)))
+        line = lambda *metres: ([x(m) for m in metres], [51.95483] * len(metres))
+        build.CITY_LIMITS[(math.floor(x(0) / build.SIGN_CELL), math.floor(51.95483 / build.SIGN_CELL))].append((x(0), 51.95483))
+        for turned in (False, True):
+            ways = {1: (*line(900, 436, 181, 22, 0), [False, False, True, True, True], [11, 12, 13, 14, 10]),
+                    2: (*line(0, -100, -250, -378, -900), [True, True, True, False, False], [10, 21, 22, 23, 24])}
+            if turned:
+                ways = {w: tuple(part[::-1] for part in way) for w, way in ways.items()}
+            ends = build.defaultdict(list)
+            for w, (lons, lats, flags, nodes) in ways.items():
+                build.add_ends(ends, w, "unclassified", nodes, flags, lons, lats)
+            left = 0
+            for w, (lons, lats, flags, nodes) in ways.items():
+                got = build.snap_to_signs(flags, lons, lats, before=build._beyond(ends, nodes[0], w, "unclassified", flags[0]),
+                                          after=build._beyond(ends, nodes[-1], w, "unclassified", flags[-1]))
+                along = build._along(lons, lats)
+                left += sum(along[i + 1] - along[i] for i in range(len(got) - 1) if got[i] and got[i + 1])
+            self.assertGreater(left, 150, turned)  # one side stays; before F-1316 22 m were left
+
+    def test_sign_at_a_cut_in_the_middle(self):
+        """Nodes 25 m apart: several are within 30 m of the sign, still only one of the two ways may take it."""
+        x = lambda metres: 16 + metres / (111320 * math.cos(math.radians(48.0001)))
+        build.CITY_LIMITS[(math.floor(16 / build.SIGN_CELL), math.floor(48.0001 / build.SIGN_CELL))].append((16, 48.0001))
+        for west, east in ((200, 200), (200, 225), (225, 200), (200, 250), (300, 200)):
+            for turned in (False, True):
+                ways, ends, left = {}, build.defaultdict(list), 0
+                for w, metres, edge in ((1, range(-500, 1, 25), -west), (2, range(0, 501, 25), east)):
+                    way = [(i, x(m), abs(m) <= abs(edge)) for i, m in enumerate(metres, 1000 * w)]
+                    way[-1 if w == 1 else 0] = (1, 16, True)
+                    ways[w] = way[::-1] if turned and w == 2 else way
+                for w, way in ways.items():
+                    nodes, lons, flags = zip(*way)
+                    build.add_ends(ends, w, "tertiary", nodes, flags, lons, [48.0001] * len(way))
+                for w, way in ways.items():
+                    nodes, lons, flags = zip(*way)
+                    got = build.snap_to_signs(flags, lons, [48.0001] * len(way),
+                                              before=build._beyond(ends, nodes[0], w, "tertiary", flags[0]),
+                                              after=build._beyond(ends, nodes[-1], w, "tertiary", flags[-1]))
+                    left += 25 * sum(a and b for a, b in zip(got, got[1:]))
+                self.assertGreaterEqual(left, max(west, east) - 25, (west, east, turned))
+
+    def test_side_road_at_the_cut(self):
+        # a road of the same class goes on; a side road of another class ending there does not matter
+        way = lambda classes: self.town([(10, 20)], [12], [(0, 12), (12, 40), (12, 13)], classes=classes)
+        (a, b), = way({2: "unclassified"})
+        self.assertAlmostEqual(a, 12, delta=1)
+        self.assertAlmostEqual(b, 21, delta=1)
+
+    def beyond(self, *ways, urban=True):
+        ends = {}
+        for node, *way in ways:
+            ends.setdefault(node, []).append(tuple(way))
+        return build._beyond(ends, "x", 1, "secondary", urban)
+
+    def test_what_is_behind_the_end(self):
+        self.assertEqual(self.beyond(), 0)
+        self.assertIsNone(self.beyond(urban=False))
+        # own way and another class are left out, the lowest of several wins in a village
+        self.assertEqual(self.beyond(("x", 1, "secondary", 5, None, True), ("x", 2, "secondary", 90, None, True),
+                                     ("x", 3, "secondary", 70, None, True), ("x", 4, "tertiary", 3, None, True)), 70)
+        self.assertEqual(self.beyond(("x", 4, "tertiary", 3, None, True)), 3)
+        self.assertEqual(self.beyond(("x", 2, "secondary", 90, None, False), ("x", 3, "secondary", 70, None, False), urban=False), 90)
+        # a short way is followed, a ring of ways ends, a long way is enough
+        self.assertEqual(self.beyond(("x", 2, "secondary", 30, "y", True), ("y", 2, "secondary", 30, "x", True),
+                                     ("y", 3, "secondary", 50, None, True)), 80)
+        self.assertEqual(self.beyond(("x", 2, "secondary", 30, "y", True), ("y", 3, "secondary", 40, "x", True)), 70)
+        self.assertEqual(self.beyond(("x", 2, "secondary", 30, "x", True)), 30)
+        self.assertEqual(self.beyond(("x", 2, "secondary", 900, "y", True)), 900)
+        # the road behind does not count the village (passes_villages): the change is at the end itself
+        self.assertEqual(self.beyond(("x", 2, "secondary", 900, "y", False)), 0)
+
+    def test_the_road_behind_passes_the_village(self):
+        # DE: a trunk road divides at the exit sign of a village known only from buildings
+        flags = [i >= 10 for i in range(21)]
+        lons, lats = [16 + i * self.STEP for i in range(21)], [48.0001] * 21
+        build.CITY_LIMITS[(math.floor(lons[20] / build.SIGN_CELL), math.floor(lats[20] / build.SIGN_CELL))].append((lons[20], lats[20]))
+        ends = build.defaultdict(list)
+        build.add_ends(ends, 2, "trunk", [20, 21, 22], [False] * 3, [lons[20], 16.012, 16.03], [48.0001] * 3)
+        self.assertEqual(build.snap_to_signs(flags, lons, lats, after=build._beyond(ends, 20, 1, "trunk", True)), flags)
+
+    def test_road_starting_or_ending_in_the_village(self):
+        self.assertEqual(self.town([(0, 8)], [0]), [(0, 9)])      # starts at a crossroads with the sign
+        self.assertEqual(self.town([(32, 40)], [40]), [(32, 40)])  # ends at it
+        (a, b), = self.town([(0, 8)], [7])                         # the exit sign still works
+        self.assertEqual(a, 0)
+        self.assertAlmostEqual(b, 7, delta=1)
+
+    def test_never_less_town_than_before(self):
+        import random
+        rnd = random.Random(1316)
+        for _ in range(300):
+            flags, flag = [], rnd.random() < 0.5
+            while len(flags) < 41:
+                flags += [flag] * rnd.randint(1, 14)
+                flag = not flag
+            flags = flags[:41]
+            lons, lats = [16 + i * self.STEP for i in range(41)], [48.0001] * 41
+            build.CITY_LIMITS.clear()
+            for i in rnd.sample(range(41), rnd.randint(1, 4)):
+                build.CITY_LIMITS[(math.floor(lons[i] / build.SIGN_CELL), math.floor(lats[i] / build.SIGN_CELL))].append((lons[i], lats[i]))
+            with mock.patch.object(build, "_own_signs", lambda f, *a: [False] * len(f)):
+                before = build.snap_to_signs(flags, lons, lats)
+            after = build.snap_to_signs(flags, lons, lats)
+            self.assertTrue(all(b or not a for a, b in zip(before, after)))
+            along = build._along(lons, lats)
+            signs = [i for i in range(41) if build.near_city_limit(lons[i], lats[i])]
+            own = build._own_signs(flags, along, signs, 400, rnd.randint(0, 900), rnd.randint(0, 900))
+            runs = lambda f: 1 + sum(a != b for a, b in zip(f, f[1:]))
+            self.assertEqual(len(own), 41)
+            # Only the first or last part may go to its neighbour – to a sign standing at that very end.
+            self.assertGreaterEqual(runs(own), runs(flags) - (0 in signs) - (40 in signs))
+
+
+class NoLimitTest(unittest.TestCase):
+    """Z-034: motorway without a number – no general limit, only variable signs, or not known."""
+
+    def setUp(self):
+        self.rules = dict(build.RULES)
+        build.set_country("de")
+
+    def tearDown(self):
+        build.RULES.clear()
+        build.RULES.update(self.rules)
+
+    def test_reason(self):
+        for tags, kind, reason in (
+                ({"maxspeed": "none"}, "motorway", "none"),
+                ({"maxspeed": "none"}, "motorway_link", "none"),
+                ({"maxspeed": "none", "maxspeed:variable": "no"}, "motorway", "none"),
+                ({"maxspeed": "none", "maxspeed:conditional": "130 @ (06:00-20:00); 80 @ wet"}, "motorway", "none"),
+                ({"maxspeed": "none", "maxspeed:conditional": "60 @ (maxweight>7.5)"}, "motorway", "none"),
+                # variable signs win over "none"
+                ({"maxspeed": "none", "maxspeed:variable": "yes"}, "motorway", "variable"),
+                ({"maxspeed": "none", "maxspeed:variable": "peak_traffic"}, "motorway", "variable"),
+                ({"maxspeed": "none", "maxspeed:type": "signals"}, "motorway", "variable"),
+                ({"maxspeed": "none", "maxspeed:variable:max": "120"}, "motorway", "variable"),
+                ({"maxspeed": "signals"}, "motorway", "variable"),
+                ({"maxspeed:variable": "weather"}, "motorway", "variable"),
+                ({"maxspeed": "none", "source:maxspeed": "signals,DE:motorway"}, "motorway", "variable"),
+                ({"maxspeed": "none", "maxspeed:lanes": "signals|signals"}, "motorway", "variable"),
+                ({"maxspeed": "none", "maxspeed:conditional": "signals @ (06:00-20:00)"}, "motorway", "variable"),
+                ({"maxspeed": "none", "source:maxspeed": "sign"}, "motorway", "none"),
+                ({"maxspeed": "none", "maxspeed:advisory": "130", "maxspeed:hgv": "80"}, "motorway", "none"),
+                ({"maxspeed": "none", "maxspeed:lanes": "none|none"}, "motorway", "none"),
+                # not known, or another number for a direction, a lane or motorcycles
+                ({"maxspeed": "none", "maxspeed:forward": "120"}, "motorway", None),
+                ({"maxspeed": "none", "maxspeed:lanes": "none|none|120"}, "motorway", None),
+                ({"maxspeed": "none", "maxspeed:motorcycle": "120"}, "motorway", None),
+                ({"maxspeed": "none", "maxspeed:forward:conditional": "120 @ (22:00-06:00)"}, "motorway", None),
+                ({"maxspeed": "none", "maxspeed:lanes:conditional": "none|120 @ (06:00-20:00)"}, "motorway", None),
+                ({"maxspeed": "none", "maxspeed:hgv:conditional": "60 @ (22:00-06:00)"}, "motorway", "none"),
+                ({"maxspeed": "none", "maxspeed:conditional": "120 @ (22:00-06:00; Oct-Mar)"}, "motorway", None),
+                ({"maxspeed": "none", "maxspeed:conditional": "DE:urban @ (06:00-20:00)"}, "motorway", None),
+                ({}, "motorway", None),
+                ({"maxspeed:type": "DE:motorway"}, "motorway", None),
+                ({"maxspeed": "none", "maxspeed:conditional": "100 @ (Mo-Fr 06:00-10:00)"}, "motorway", "none"),  # read
+                ({"maxspeed": "none", "maxspeed:conditional": "100 @ (Oct-Mar)"}, "motorway", None),
+                ({"maxspeed": "none"}, "trunk", None)):
+            self.assertEqual(build.no_limit(tags, kind), reason, (tags, kind))
+        build.set_country("at")  # the law gives 130 there: a mapped "none" is a mistake
+        self.assertIsNone(build.no_limit({"maxspeed": "none"}, "motorway"))
+
+    def test_in_tiles(self):
+        def road(wid, tags):
+            return f"w{wid} v1 Thighway={tags} Nn{wid}1x16.0y48.{wid},n{wid}2x16.01y48.{wid}"
+        before = dict(build.NO_LIMIT_STATS)
+        roads = _build_roads_from([road(1, "motorway,maxspeed=none"), road(2, "motorway,maxspeed=signals"),
+                                   road(3, "motorway"), road(4, "motorway,maxspeed=100"),
+                                   road(5, "motorway,maxspeed=100,maxspeed:variable=yes"),
+                                   road(6, "trunk,maxspeed=none")], {(0, 0)}, "de")
+        self.assertEqual({i: (r["limit"], r.get("noLimit")) for i, r in roads.items()},
+                         {1: (None, "none"), 2: (None, "variable"), 3: (None, None), 4: (100, None), 5: (100, None),
+                          6: (100, None)})  # the limits are the same as before
+        self.assertNotIn("noLimit", roads[3])
+        self.assertEqual({k: v - before[k] for k, v in build.NO_LIMIT_STATS.items()},
+                         {"none": 1, "variable": 1, "unknown": 1})
+
+
+class ConditionalLimitTest(unittest.TestCase):
+    """F-0620: several times a day are read, days of the week and seasons are counted."""
+
+    @staticmethod
+    def times(value):
+        return [(t["limit"], t["hours"]) for t in
+                build.conditional_limits({"maxspeed:conditional": value}, 50).get("times", [])]
+
+    def test_times(self):
+        self.assertEqual(self.times("30 @ (22:00-06:00)"), [(30, "22:00-06:00")])  # as before, over midnight
+        self.assertEqual(self.times("30 @ (00:00-06:00,22:00-24:00)"), [(30, "00:00-06:00"), (30, "22:00-24:00")])
+        self.assertEqual(self.times("30 @ (06:00-10:00, 18:00-22:00)"), [(30, "06:00-10:00"), (30, "18:00-22:00")])
+        self.assertEqual(self.times("30 @ (22:00 - 06:00)"), [(30, "22:00-06:00")])
+        self.assertEqual(self.times("130 @ (06:00-20:00; PH off)"), [(130, "06:00-20:00")])  # as before
+        self.assertEqual(self.times("30 @ (06:00-18:00; Su,PH off)"), [(30, "06:00-18:00")])  # as before: also on Sunday
+        self.assertEqual(self.times("50 @ (22:00-06:00; Su; PH)"), [(50, "22:00-06:00")])
+        self.assertEqual(self.times("30 @ (Mo-Fr 07:00-17:00)"), [])  # not here: older apps know no days
+        self.assertEqual(self.times("30 @ (Mo-Su 07:00-17:00)"), [(30, "07:00-17:00")])
+        self.assertEqual(self.times("30 @ (07:00-12:00 AND school_days)"), [])
+        # a later part that can not be read: the hours before it stay, as before F-0620
+        for later in ("Oct-Mar", "wet", "Dec 25 off"):
+            self.assertEqual(self.times(f"30 @ (22:00-06:00; {later})"), [(30, "22:00-06:00")], later)
+            self.assertEqual(len(build.unread_conditions({"maxspeed:conditional": f"30 @ (22:00-06:00; {later})"})), 1)
+
+    def test_days(self):
+        def days(value, limit=50):
+            return [(t["limit"], t["days"], t["hours"]) for t in
+                    build.conditional_limits({"maxspeed:conditional": value}, limit).get("timesDays", [])]
+        school = [(30, "1111100", "07:00-17:00")]
+        self.assertEqual(days("30 @ (Mo-Fr 07:00-17:00)"), school)
+        self.assertEqual(days("30 @ (Mo-Fr 07:00-17:00; PH off; SH off)"), school)
+        self.assertEqual(days("30 @ (Mo-Fr 07:00-17:00, PH off)"), [])  # not a form of the wiki: unread, not guessed
+        self.assertEqual(days("30 @ Mo-Fr 07:00-17:00"), school)
+        self.assertEqual(days("30 @ (Sa,Su)"), [(30, "0000011", "00:00-24:00")])
+        self.assertEqual(days("30 @ (Fr-Mo 22:00-06:00)"), [(30, "1000111", "22:00-06:00")])
+        self.assertEqual(days("30 @ (Mo-Fr 07:00-09:00,15:00-17:00)"),
+                         [(30, "1111100", "07:00-09:00"), (30, "1111100", "15:00-17:00")])
+        self.assertEqual(days("30 @ (Mo-Th 07:00-17:00, Fr 07:00-14:00)"),
+                         [(30, "1111000", "07:00-17:00"), (30, "0000100", "07:00-14:00")])
+        # the part after ";" inside the brackets belongs to the condition
+        self.assertEqual(days("50 @ (Mo-Fr 00:00-07:00,19:00-24:00; Sa,Su,PH,SH 00:00-24:00)", 80),
+                         [(50, "1111100", "00:00-07:00"), (50, "1111100", "19:00-24:00"), (50, "0000011", "00:00-24:00")])
+        self.assertEqual(days("30 @ (Mo-Fr 07:00-17:00; Oct-Mar 08:00-16:00)"), [])  # never half of a condition
+        self.assertEqual(days("30 @ PH"), [])
+        self.assertEqual(days("100 @ (Mo-Fr 06:00-10:00)", None), [(100, "1111100", "06:00-10:00")])  # no general limit
+        self.assertEqual(days("70 @ (Sa,Su)"), [])  # never higher than the usual limit
+        for value, limit, higher in (("70 @ (Sa,Su)", 50, True), ("70 @ (Sa,Su)", None, False),
+                                     ("30 @ (Sa,Su)", 50, False), ("70 @ (22:00-06:00)", 50, False)):
+            self.assertEqual(build.higher_days({"maxspeed:conditional": value}, limit), higher, (value, limit))
+
+    def test_unread(self):
+        for value, kinds in (("30 @ (Mo-Fr 07:00-17:00; PH off)", []), ("50 @ SH", ["days"]),
+                             ("80 @ (Mar - Oct)", ["season"]), ("100 @ (2025-08-04 - 2026-12-13)", ["season"]),
+                             ("30 @ (07:00-15:00 AND school_days)", ["other"]),
+                             ("80 @ wet; 80 @ snow", []), ("60 @ (maxweight>7.5)", []),
+                             ("30 @ (22:00 - 06:00)", []), ("", [])):
+            self.assertEqual(build.unread_conditions({"maxspeed:conditional": value}), kinds, value)
+
+    def test_counted_once_per_way(self):
+        before = dict(build.CONDITIONAL_UNREAD)
+        road = SignedTownSplitTest().road("highway=secondary,maxspeed=60,maxspeed:conditional=30%20%@%20%(Mo-Fr%20%07:00-17:00%20%AND%20%school)",
+                                          [16.0, 16.002, 16.01, 16.02])
+        self.assertEqual(len(_build_roads_from([road], SignedTownSplitTest.VILLAGE)), 2)
+        self.assertEqual({k: v - before[k] for k, v in build.CONDITIONAL_UNREAD.items()},
+                         {"days": 1, "season": 0, "other": 0, "higher": 0})
+        before = dict(build.CONDITIONAL_UNREAD)
+        road = road.replace("30%20%@%20%(Mo-Fr%20%07:00-17:00%20%AND%20%school)", "70%20%@%20%(Sa%2c%Su)")
+        self.assertEqual(len(_build_roads_from([road], SignedTownSplitTest.VILLAGE)), 2)
+        self.assertEqual({k: v - before[k] for k, v in build.CONDITIONAL_UNREAD.items()},
+                         {"days": 0, "season": 0, "other": 0, "higher": 1})
 
 
 class SignedTownSplitTest(unittest.TestCase):

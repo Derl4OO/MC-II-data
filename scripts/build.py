@@ -15,7 +15,7 @@ Output (site/v1/):
   meta.json          build time and counts
 Data © OpenStreetMap contributors, ODbL.
 """
-import glob, json, math, os, re, subprocess, sys, time, zlib
+import glob, json, math, os, re, shutil, subprocess, sys, time, zlib
 from collections import defaultdict
 
 import translit
@@ -73,6 +73,31 @@ def variable_signs(tags):
     """F-0717: the limit is shown only by variable signs ("maxspeed=signals") – the road gets no limit at all.
     F-0756: also "maxspeed:type=signals" and lists like "signals;130"."""
     return any(_variable(tags.get(k, "")) for k in ("maxspeed", "maxspeed:forward", "maxspeed:backward", "maxspeed:type"))
+
+VARIABLE_WORD_RE = re.compile(r"\b(?:signals|variable)\b", re.I)
+# Tags that may give a part of the road (a direction, a lane) or a motorcycle its own number.
+OWN_LIMIT_RE = re.compile(r"maxspeed:(?:forward|backward|lanes|motorcycle)(?::forward|:backward)?(?::conditional)?")
+
+def no_limit(tags, kind):
+    """Z-034: why a motorway piece has no limit number – "variable" (only variable signs, they may show 80 or 120),
+    "none" (mapped as having no general limit, German Autobahn) or None (not known). The apps must never take the
+    other two for "none", so variable signs in any maxspeed tag come first (also source:maxspeed=signals and notes),
+    and "none" needs an explicit tag, a country without a general motorway limit, no other number for a direction, a
+    lane or motorcycles, and no condition that the build can not read."""
+    if kind.replace("_link", "") != "motorway":
+        return None
+    if tags.get("maxspeed:variable", "no").lower() != "no" or "maxspeed:variable:max" in tags \
+            or "maxspeed:variable:default" in tags \
+            or any("maxspeed" in key and VARIABLE_WORD_RE.search(value) for key, value in tags.items()):
+        return "variable"
+    if tags.get("maxspeed", "").strip().lower() != "none" or RULES.get("motorway") is not None:
+        return None
+    if any(OWN_LIMIT_RE.fullmatch(key) and set(re.split(r"[|;\s]+", value.lower())) - {"none", ""}
+           for key, value in tags.items()):
+        return None
+    if unread_conditions(tags) or len(_conditions(tags)) != tags.get("maxspeed:conditional", "").count("@"):
+        return None
+    return "none"
 
 ZONE_RE = re.compile(r"^[a-z]{2}(?:-[a-z0-9]+)?:(?:zone:?)?(\d{1,3})$")  # country code first: not "survey:2020"
 
@@ -185,23 +210,106 @@ def region_rules(lat, lon):
     return dict(RULES, **RULES["regions"][code]) if code else RULES
 
 # --- Conditional limits: "maxspeed:conditional" (time of day, wet road) and the law's wet-road limits ---
-COND_RE = re.compile(r"(\d+)\s*@\s*\(?([^;)]*)\)?")
+COND_RE = re.compile(r"(\d+)\s*@\s*(?:\(([^()]*)\)?|([^;()]*))")  # "30 @ (Mo-Fr 07:00-17:00; PH off)", "80 @ wet"
+_HOURS = r"\d{1,2}:\d{2}-\d{1,2}:\d{2}"
+_DAYS = r"(?:mo|tu|we|th|fr|sa|su|ph|sh)(?:-(?:mo|tu|we|th|fr|sa|su))?"
+_DAYS = rf"{_DAYS}(?:,{_DAYS})*"
+_GROUP = rf"(?:{_DAYS}(?: {_HOURS}(?:,{_HOURS})*)?|{_HOURS}(?:,{_HOURS})*)"
+RULE_RE = re.compile(rf"{_GROUP}(?:,{_GROUP})*")
+OFF_RE = re.compile(rf"{_DAYS} off")
+WEEK = ("mo", "tu", "we", "th", "fr", "sa", "su")
+# Conditions that never concern a motorcycle in the riding season: not read on purpose, not counted as unread.
+NOT_FOR_US_RE = re.compile(r"snow|weight|length|axle|trailer|hgv|goods|bus|hazmat|caravan")
+
+DAYS_RE = re.compile(r"\b(mo|tu|we|th|fr|sa|su|ph|sh)\b")
+SEASON_RE = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|summer|winter|\d{4}")
+# F-0620: conditions that are not read, by the kind (counted once per OSM way, in stats.json and meta.json).
+# "higher": days with a higher limit than the usual one – not given to the apps (a holiday would show too much).
+CONDITIONAL_UNREAD = {"days": 0, "season": 0, "other": 0, "higher": 0}
+
+def _conditions(tags):
+    """[(value, condition)] of "maxspeed:conditional", lower case, "22:00 - 06:00" as "22:00-06:00"."""
+    return [(int(value), re.sub(r"\s*([-,;])\s*", r"\1", (inside or plain).strip().lower()))
+            for value, inside, plain in COND_RE.findall(tags.get("maxspeed:conditional", ""))]
+
+def week_times(condition):
+    """F-0620: [(days, hours)] of a condition with times of day and days of the week, None when any part of it can not
+    be read (never half of a condition). days = "1111100" from Monday, "" = every day; hours "00:00-24:00" = whole day.
+    "PH off", "Su off" are left out (the limit then stays also on those days, as before F-0620), and so are holidays
+    ("Sa,Su,PH" = Sa,Su): the data do not know them."""
+    result = []
+    for rule in condition.split(";"):
+        if not rule or OFF_RE.fullmatch(rule):
+            continue
+        if not RULE_RE.fullmatch(rule):
+            return None
+        groups = []  # [days, hours] – days after hours start the next group
+        for part in re.split(r"[ ,]", rule):
+            is_hours = re.fullmatch(_HOURS, part) is not None
+            if not groups or not is_hours and groups[-1][1]:
+                groups.append(([], []))
+            groups[-1][is_hours].append(part)
+        for days, hours in groups:
+            week = _week(days)
+            mask = "".join("1" if day in week else "0" for day in WEEK) if days else ""
+            if mask != "0000000":
+                result += [(mask, h) for h in hours or ["00:00-24:00"]]
+    return result or None  # None also for "PH" or "SH" alone: nothing the week can say
+
+def _first_hours(condition):
+    """The hours before the first ";" when a later part can not be read ("22:00-06:00;oct-mar", "06:00-20:00;dec 25 off"):
+    they were always read as every day, so F-0620 must not lose them. Still counted as unread."""
+    hours = condition.split(";")[0]
+    return [("", hours)] if re.fullmatch(_HOURS, hours) else []
+
+def higher_days(tags, limit):
+    """A condition for days of the week has a higher limit than the usual one – not given to the apps."""
+    return limit is not None and any(
+        value > limit and days not in ("", "1111111")
+        for value, condition in _conditions(tags) for days, _ in week_times(condition) or ())
+
+def _week(parts):
+    found = set()
+    for part in parts:
+        first, _, last = part.partition("-")
+        if first not in WEEK:
+            continue  # ph, sh
+        a, b = WEEK.index(first), WEEK.index(last or first)
+        found.update(WEEK[k % 7] for k in range(a, (b if b >= a else b + 7) + 1))
+    return found
+
+def unread_conditions(tags):
+    """Kinds of the conditions of "maxspeed:conditional" that may apply to the rider but the build can not read."""
+    found = []
+    for _, condition in _conditions(tags):
+        if condition == "wet" or week_times(condition) or NOT_FOR_US_RE.search(condition):
+            continue
+        # a date with days in it is a season
+        found.append("season" if SEASON_RE.search(condition) else "days" if DAYS_RE.search(condition) else "other")
+    return found
 
 def conditional_limits(tags, limit):
-    """{"wet": 110, "times": [{"limit": 130, "hours": "19:00-06:00"}]} for the road piece (only what differs)."""
-    extra, times = {}, []
-    for value, condition in COND_RE.findall(tags.get("maxspeed:conditional", "")):
-        condition = condition.strip().lower()
+    """{"wet": 110, "times": [{"limit": 130, "hours": "19:00-06:00"}]} for the road piece (only what differs).
+    F-0620: "timesDays": [{"limit": 30, "days": "1111100", "hours": "07:00-17:00"}] for days of the week, only lower
+    than the usual limit. A key of its own: apps without it skip it and show the usual limit as before."""
+    extra, times, days_times = {}, [], []
+    for value, condition in _conditions(tags):
         if condition == "wet":
-            extra["wet"] = int(value)
-        elif re.match(r"^\d{1,2}:\d{2}-\d{1,2}:\d{2}$", condition):
-            times.append({"limit": int(value), "hours": condition})
+            extra["wet"] = value
+            continue
+        for days, hours in week_times(condition) or _first_hours(condition):
+            if not days or days == "1111111":
+                times.append({"limit": value, "hours": hours})
+            elif limit is None or value < limit:
+                days_times.append({"limit": value, "days": days, "hours": hours})
     if "wet" not in extra and limit:
         wet = RULES.get("wet", {}).get(str(limit))
         if wet:  # only fast limits have a wet value (FR 130→110, 110→100, 90→80; IT; LU)
             extra["wet"] = wet
     if times:
         extra["times"] = times
+    if days_times:
+        extra["timesDays"] = days_times
     return extra
 
 # --- Default (implied) limits for roads without a maxspeed tag (Czech/Slovak rules) ---
@@ -213,14 +321,17 @@ CELL_LAT, CELL_LON = 0.0009, 0.0013
 # before, so roads there got 90 instead of 50, e.g. Kožušany, Julien 8. 11.).
 URBAN_FILTER = ["a/landuse=residential,retail,commercial"]
 # Fallback where landuse is not drawn at all: many buildings close together = a village. Only for countries with
-# "buildings": true in config/countries.json (F-0712: CZ, SK, HR, HU, SI; building data of all of Europe would be too
-# big for the build – the large countries have built-up areas drawn well).
-def building_countries():
+# "buildings" in config/countries.json: true (F-0712: CZ, SK, HR, HU, SI), or "signs" (F-0618: DE, AT, PL) – there the
+# buildings count only when a town sign stands next to them. Scattered farms and hillside houses are no village: in
+# Styria the plain rule would put 50 on 312 km of open road in one sample, with the signs 27 km.
+def _countries(key):
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config", "countries.json"), encoding="utf-8") as f:
-        return {c["id"] for c in json.load(f)["countries"] if c.get("buildings")}
+        return {c["id"]: c[key] for c in json.load(f)["countries"] if c.get(key)}
 
-BUILDING_COUNTRIES = building_countries()
+BUILDING_COUNTRIES = _countries("buildings")  # {"cz": True, "de": "signs", ...}
+TOWN_SIGNS = _countries("townSigns")          # {"de": ["DE:310", "DE:311"], ...}
 BUILDINGS_PER_CELL = 4
+SIGN_REACH = 2  # cells (~200 m) between a town sign and the nearest dense cell of the village
 
 def extract_urban(work):
     for pbf in sorted(glob.glob("*.osm.pbf")):
@@ -235,9 +346,17 @@ def extract_urban(work):
         if c not in BUILDING_COUNTRIES:
             continue
         try:
+            print(f"Volné místo před budovami: {shutil.disk_usage(work).free / 1e9:.0f} GB")
             subprocess.run(["osmium", "tags-filter", pbf, "w/building", "-o", f"buildings-{c}.pbf", "--overwrite"], check=True)
-            subprocess.run(["osmium", "add-locations-to-ways", f"buildings-{c}.pbf", "-f", "opl,add_metadata=false",
-                            "-o", os.path.join(work, f"buildings-{c}.opl"), "--overwrite"], check=True)
+            # Read through a pipe: as text the buildings of Germany would take over 10 GB of the disk.
+            with subprocess.Popen(["osmium", "add-locations-to-ways", f"buildings-{c}.pbf", "-f", "opl,add_metadata=false"],
+                                  stdout=subprocess.PIPE, text=True, encoding="utf-8") as osmium:
+                dense = _dense_cells(osmium.stdout)
+            if osmium.returncode:
+                raise subprocess.CalledProcessError(osmium.returncode, osmium.args)
+            os.remove(f"buildings-{c}.pbf")
+            with open(os.path.join(work, f"buildings-{c}.json"), "w", encoding="utf-8") as f:
+                json.dump(sorted(dense), f)
         except (OSError, subprocess.CalledProcessError) as error:
             raise RuntimeError(f"Budovy se nepodařilo vybrat: {error}") from error
 
@@ -263,6 +382,7 @@ def _fill_ring(cells, pts):
 
 def build_urban_cells(work):
     cells = set()
+    SIGN_VILLAGE_CELLS.clear()
     for path in sorted(glob.glob(os.path.join(work, "urban-*.geojsonseq"))):
         with open(path, encoding="utf-8") as f:
             for line in f:
@@ -281,27 +401,69 @@ def build_urban_cells(work):
                         _fill_ring(cells, [tuple(p[:2]) for p in polygon[0]])  # outer ring; holes ignored
     landuse = len(cells)
     # Building fallback: a cell with several buildings counts as built-up.
-    counts = {}
-    for path in sorted(glob.glob(os.path.join(work, "buildings-*.opl"))):
+    # Countries without the sign rule first: a cell known also from them is not "only at a sign".
+    files = [(BUILDING_COUNTRIES.get(os.path.basename(path)[len("buildings-"):-len(".json")]) == "signs", path)
+             for path in glob.glob(os.path.join(work, "buildings-*.json"))]
+    for at_sign, path in sorted(files):
         with open(path, encoding="utf-8") as f:
-            for line in f:
-                if not line.startswith("w"):
-                    continue
-                _, _, _, nodes = parse_line(line)
-                first = next((n for n in nodes or [] if n[1] is not None and n[2] is not None), None)
-                if first is None:
-                    continue
-                key = (math.floor(first[1] / CELL_LON), math.floor(first[2] / CELL_LAT))
-                counts[key] = counts.get(key, 0) + 1
-    cells.update(key for key, count in counts.items() if count >= BUILDINGS_PER_CELL)
+            dense = {tuple(key) for key in json.load(f)}
+        if at_sign:
+            dense = _with_town_sign(dense)
+            SIGN_VILLAGE_CELLS.update(dense - cells)
+        cells |= dense
     print(f"Zástavba: {landuse} buněk z ploch, {len(cells) - landuse} navíc podle budov")
     return cells
+
+FIRST_NODE_RE = re.compile(r" Nn-?\d+x(-?[\d.]+)y(-?[\d.]+)")
+
+def _dense_cells(lines):
+    """Cells with at least BUILDINGS_PER_CELL buildings (by the first corner of each), from OPL lines."""
+    counts = {}
+    for line in lines:
+        if not line.startswith("w"):
+            continue
+        m = FIRST_NODE_RE.search(line)  # not parse_line: tens of millions of buildings in Germany
+        if m:
+            lon, lat = float(m.group(1)), float(m.group(2))
+        else:
+            _, _, _, nodes = parse_line(line)
+            lon, lat = next((n[1:] for n in nodes or [] if n[1] is not None and n[2] is not None), (None, None))
+            if lon is None:
+                continue
+        key = (math.floor(lon / CELL_LON), math.floor(lat / CELL_LAT))
+        counts[key] = counts.get(key, 0) + 1
+    return {key for key, count in counts.items() if count >= BUILDINGS_PER_CELL}
+
+def _with_town_sign(dense):
+    """F-0618: groups of touching dense cells with a town sign within SIGN_REACH cells (load_city_limits first)."""
+    around = range(-SIGN_REACH, SIGN_REACH + 1)
+    todo = []
+    for signs in CITY_LIMITS.values():
+        for lon, lat in signs:
+            cx, cy = math.floor(lon / CELL_LON), math.floor(lat / CELL_LAT)
+            todo += [(cx + dx, cy + dy) for dx in around for dy in around if (cx + dx, cy + dy) in dense]
+    found = set(todo)
+    while todo:
+        cx, cy = todo.pop()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                key = (cx + dx, cy + dy)
+                if key in dense and key not in found:
+                    found.add(key)
+                    todo.append(key)
+    return found
 
 # --- Village / town signs (start and end of a built-up area) ---
 # The legal 50 km/h starts exactly at the sign, so where landuse says the road enters or leaves a built-up
 # area and such a sign stands within 400 m along the road, the change is moved to the sign.
-# CZ: IS 12a/12b, SK: IS 36/IS 37, everywhere also traffic_sign=city_limit.
+# CZ: IS 12a/12b, SK: IS 36/IS 37, everywhere also traffic_sign=city_limit; F-0618: other countries have their codes in
+# config/countries.json "townSigns" (sources in LIMITY-EVROPA.md).
 SIGN_RE = re.compile(r"city_limit|IS ?12[ab]|IS ?3[67]", re.I)
+
+def is_town_sign(values, cc=""):
+    codes = "|".join(re.escape(code) for code in TOWN_SIGNS.get(cc, ()))
+    return bool(SIGN_RE.search(values) or codes and re.search(rf"(?<![\w.])(?:{codes})(?![\w.])", values, re.I))
+
 CITY_LIMITS = defaultdict(list)  # cell -> [(lon, lat)]
 SIGN_CELL = 0.002
 
@@ -312,11 +474,14 @@ def extract_city_limits(work):
             subprocess.run(["osmium", "tags-filter", pbf, "n/traffic_sign", "-f", "opl,add_metadata=false",
                             "-o", os.path.join(work, f"signs-{c}.opl"), "--overwrite"], check=True)
         except (OSError, subprocess.CalledProcessError) as error:
+            if BUILDING_COUNTRIES.get(c) == "signs":  # F-0618: villages there depend on the signs – stop the country
+                raise RuntimeError(f"Značky obcí se nepodařilo vybrat: {error}") from error
             print("Značky obcí se nepodařilo vybrat:", error)
 
 def load_city_limits(work):
     count = 0
     for path in sorted(glob.glob(os.path.join(work, "signs-*.opl"))):
+        cc = os.path.basename(path)[len("signs-"):-len(".opl")]
         with open(path, encoding="utf-8") as f:
             for line in f:
                 if not line.startswith("n"):
@@ -325,7 +490,7 @@ def load_city_limits(work):
                 if x is None or y is None:
                     continue
                 values = " ".join(v for k, v in tags.items() if k.startswith("traffic_sign"))
-                if SIGN_RE.search(values):
+                if is_town_sign(values, cc):
                     CITY_LIMITS[(math.floor(x / SIGN_CELL), math.floor(y / SIGN_CELL))].append((x, y))
                     count += 1
     return count
@@ -344,31 +509,110 @@ def distance_m(lon1, lat1, lon2, lat2):
     dy = (lat2 - lat1) * 110540
     return math.hypot(dx, dy)
 
-def snap_to_signs(flags, lons, lats, reach=400):
-    """Moves each urban/rural change to a village sign within `reach` metres along the road."""
+def _along(lons, lats):
+    along = [0.0]
+    for i in range(1, len(lons)):
+        along.append(along[-1] + distance_m(lons[i - 1], lats[i - 1], lons[i], lats[i]))
+    return along
+
+def snap_to_signs(flags, lons, lats, reach=400, before=None, after=None):
+    """Moves each urban/rural change to a village sign within `reach` metres along the road.
+    F-1316: with one sign mapped, both ends of a village moved to it and the village was gone (90 instead of 50). So
+    a part of the village stays when each sign may move only the change nearest to it (_own_signs).
+    before / after: metres from the way's first / last node to the next change on the road that continues there (_beyond)."""
     if not CITY_LIMITS:
         return flags
-    flags = list(flags)
-    n = len(flags)
-    along = [0.0]
-    for i in range(1, n):
-        along.append(along[-1] + distance_m(lons[i - 1], lats[i - 1], lons[i], lats[i]))
-    signs = [i for i in range(n) if near_city_limit(lons[i], lats[i])]
+    along = _along(lons, lats)
+    signs = [i for i in range(len(flags)) if near_city_limit(lons[i], lats[i])]
     if not signs:
         return flags
-    for i in range(1, n):
-        if flags[i] == flags[i - 1]:
+    moved = list(flags)
+    for i in range(1, len(moved)):
+        if moved[i] == moved[i - 1]:
             continue
         best = min(signs, key=lambda j: abs(along[j] - along[i]))
         if abs(along[best] - along[i]) > reach or best == i:
             continue
         if best < i:
             for k in range(best, i):
-                flags[k] = flags[i]
+                moved[k] = moved[i]
         else:
             for k in range(i, best):
-                flags[k] = flags[i - 1]
-    return flags
+                moved[k] = moved[i - 1]
+    # Town where either says so: a gap in the drawn houses right behind the sign stays filled as before.
+    return [a or b for a, b in zip(moved, _own_signs(flags, along, signs, reach, before, after))]
+
+def _own_signs(flags, along, signs, reach, before, after):
+    """The flags with each sign moving only the change nearest to it, so no part of the road can disappear."""
+    changes = [i for i in range(1, len(flags)) if flags[i] != flags[i - 1]]
+    if not changes:
+        return flags
+    # The next changes on the roads this way continues into: a sign nearer to them is theirs.
+    ends = ([-before] if before is not None else []) + ([along[-1] + after] if after is not None else [])
+    groups = []  # nodes next to one another by the same sign
+    for i in signs:
+        if groups and groups[-1][-1] == i - 1 and along[i] - along[i - 1] <= 60:
+            groups[-1].append(i)
+        else:
+            groups.append([i])
+    own = {}
+    for group in groups:
+        gap, change = min((min(abs(along[j] - along[i]) for j in group), i) for i in changes)
+        # Against a change behind the end the farthest node counts: a sign at the very cut belongs to one way only.
+        widest = max(abs(along[j] - along[change]) for j in group)
+        if gap <= reach and all(widest < min(abs(along[j] - end) for j in group) for end in ends):
+            own.setdefault(change, []).extend(group)
+    result, start, flag = [], 0, flags[0]
+    for i in changes:
+        to = min(own.get(i, [i]), key=lambda j: abs(along[j] - along[i]))
+        to = max(to, start)
+        result += [flag] * (to - start)
+        start, flag = to, flags[i]
+    return result + [flag] * (len(flags) - start)
+
+def _near_sign(lon, lat, meters):
+    cx, cy = math.floor(lon / SIGN_CELL), math.floor(lat / SIGN_CELL)
+    ry = math.ceil(meters / 110540 / SIGN_CELL)
+    rx = math.ceil(meters / 111320 / math.cos(math.radians(lat)) / SIGN_CELL)
+    return any(distance_m(lon, lat, x, y) <= meters for dx in range(-rx, rx + 1) for dy in range(-ry, ry + 1)
+               for x, y in CITY_LIMITS.get((cx + dx, cy + dy), ()))
+
+def add_ends(ends, wid, kind, nodes, flags, lons, lats, reach=400):
+    """F-1316: a village often lies on several ways. For both ends of a way near a town sign: metres from the end to
+    the first urban/rural change on this way, or its whole length and the node at its other end when there is none."""
+    along = None
+    last = len(nodes) - 1
+    for end in (0, last):
+        if not _near_sign(lons[end], lats[end], 2 * reach):
+            continue
+        along = along or _along(lons, lats)
+        # The change is at the first node of the new part in the direction of the way, as in snap_to_signs: nodes
+        # can be hundreds of metres apart, so the node before it would give another distance.
+        changes = [i for i in range(1, last + 1) if flags[i] != flags[i - 1]]
+        change = (changes[0] if end == 0 else changes[-1]) if changes else None
+        far = last - end if change is None else change
+        ends[nodes[end]].append((wid, kind.replace("_link", ""), abs(along[far] - along[end]),
+                                 nodes[far] if change is None else None, flags[end]))
+
+def _beyond(ends, node, wid, kind, urban, reach=400, seen=()):
+    """Metres from this end of a way to the next change on the road behind it (the same class first). When not sure
+    the village (lower limit) wins: a road that starts in a village starts at its edge (0)."""
+    base, seen = kind.replace("_link", ""), (*seen, wid)
+    others = [e for e in ends.get(node, ()) if e[0] not in seen]
+    others = [e for e in others if e[1] == base] or others
+    if not others:
+        return 0 if urban else None
+    found = []
+    for other, other_base, metres, far, flag in others:
+        if flag != urban:  # passes_villages: the road behind does not count this village – the change is right here
+            metres = 0
+        elif far is not None and metres < reach and len(seen) < 8:  # no change on this short way: look behind it too
+            more = _beyond(ends, far, other, other_base, urban, reach - metres, seen)
+            metres = None if more is None else metres + more
+        found.append(metres)
+    if urban:
+        return min(found)
+    return None if None in found else max(found)
 
 def is_urban(cells, lon, lat):
     cx, cy = math.floor(lon / CELL_LON), math.floor(lat / CELL_LAT)
@@ -430,8 +674,13 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
     return rules.get("rural")
 
 URBAN_CELLS = set()
+# F-0618: the part of URBAN_CELLS known only from buildings at a town sign (DE, AT, PL). Not used where
+# passes_villages() says so (DE 25 km of such roads would get 50 instead of 100).
+SIGN_VILLAGE_CELLS = set()
 # Quality check written to meta.json: road pieces with a posted limit, with a default limit, and without any.
 LIMIT_STATS = {"signed": 0, "implied": 0, "none": 0}
+# Z-034: motorway pieces without a number, by the reason. Kept apart: region.none_share adds up LIMIT_STATS.
+NO_LIMIT_STATS = {"none": 0, "variable": 0, "unknown": 0}
 
 def _lanes(tags, key):
     try:
@@ -458,6 +707,13 @@ def oneway(tags, kind):
     if v in ("no", "0", "false"): return 0
     return 1 if kind in ("motorway", "motorway_link") or tags.get("junction") == "roundabout" else 0
 
+def passes_villages(tags, kind):
+    """F-0618: a motorroad, a slip road or one carriageway of a trunk road runs past houses without entering the village.
+    A plain two-way trunk road does lead through villages, and so does a roundabout on it."""
+    if tags.get("junction") in ("roundabout", "circular"):
+        return False
+    return tags.get("motorroad") == "yes" or kind == "trunk_link" or kind == "trunk" and oneway(tags, kind) != 0
+
 def tiles_for(lats, lons):
     keys = set()
     for i in range(len(lats)):
@@ -480,7 +736,38 @@ def piece_id(wid, k, count):
         return wid
     return wid * 100 + k if k < 100 else 10**15 + wid * 10000 + k
 
+def _in_town(tags, kind, lons, lats, fast_cells):
+    cells = fast_cells if passes_villages(tags, kind) else URBAN_CELLS
+    return [is_urban(cells, lon, lat) for lon, lat in zip(lons, lats)]
+
+def road_ends(files, fast_cells):
+    """F-1316: node -> what the ways ending there look like behind it (add_ends). Read before the roads are built."""
+    ends = defaultdict(list)
+    if not CITY_LIMITS or not URBAN_CELLS:
+        return ends
+    for path in files:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if not line.startswith("w"):
+                    continue
+                m = HIGHWAY_RE.search(line)  # most ways are streets and end here, before the slow parse_line
+                if not m or m.group(1) in ("residential", "living_street", "motorway", "motorway_link") \
+                        or m.group(1).replace("_link", "") not in KINDS:
+                    continue
+                _, wid, tags, nodes = parse_line(line)
+                if not nodes or len(nodes) < 2 or any(n[1] is None or n[2] is None for n in nodes):
+                    continue
+                lons, lats = [round(n[1], 6) for n in nodes], [round(n[2], 6) for n in nodes]
+                if any(_near_sign(lons[i], lats[i], 800) for i in (0, -1)):
+                    add_ends(ends, wid, m.group(1), [n[0] for n in nodes],
+                             _in_town(tags, m.group(1), lons, lats, fast_cells), lons, lats)
+    return ends
+
+HIGHWAY_RE = re.compile(r"[ ,T]highway=(\w+)")
+
 def build_roads(files, out_dir):
+    fast_cells = URBAN_CELLS - SIGN_VILLAGE_CELLS
+    ends = road_ends(files, fast_cells)
     tiles = defaultdict(dict)  # tile -> {way id: json}
     count, over_100 = 0, 0
     for path in files:
@@ -501,8 +788,13 @@ def build_roads(files, out_dir):
                 signed = speed_limit(tags, "") is not None
                 # F-0763: built-up area (after the village signs) along the road – the apps take "town" from here
                 # instead of guessing it from a 50 limit (wrong in AL 40, GR 30 and on a signed 50 outside villages).
-                flags = snap_to_signs([is_urban(URBAN_CELLS, lons[i], lats[i]) for i in range(len(nodes))], lons, lats) \
-                    if URBAN_CELLS else None
+                flags = None
+                if URBAN_CELLS:
+                    flags = _in_town(tags, kind, lons, lats, fast_cells)
+                    if CITY_LIMITS and flags.count(flags[0]) != len(flags):  # only then is there a change to move
+                        flags = snap_to_signs(flags, lons, lats,
+                                              before=_beyond(ends, nodes[0][0], wid, kind, flags[0]),
+                                              after=_beyond(ends, nodes[-1][0], wid, kind, flags[-1]))
                 base = kind.replace("_link", "")
                 street = base in ("residential", "living_street")
                 # F-0848: a road with a posted limit is split at the village edge too, when its town flag can differ
@@ -537,6 +829,10 @@ def build_roads(files, out_dir):
                         # stays out of town: the sensitive curve threshold is the safe side).
                         pieces = [(0, len(nodes) - 1, limit, 2 * sum(flags) > len(flags) and limit <= 50)]
                 over_100 += len(pieces) > 100
+                for unread in unread_conditions(tags):
+                    CONDITIONAL_UNREAD[unread] += 1
+                # Once per road, not per piece: a road split at village signs is still one road.
+                CONDITIONAL_UNREAD["higher"] += any(higher_days(tags, piece[2]) for piece in pieces)
                 for k, (a, b, piece_limit, town) in enumerate(pieces):
                     pid = piece_id(wid, k, len(pieces))
                     piece = {"id": pid, "nodes": [n[0] for n in nodes[a:b + 1]], "lats": lats[a:b + 1], "lons": lons[a:b + 1],
@@ -549,11 +845,17 @@ def build_roads(files, out_dir):
                         piece["town"] = bool(town or (street and (piece_limit is None or piece_limit <= 60)))
                     # Wet road / time of day (apps use it when it rains, from the weather they already load).
                     piece.update(conditional_limits(tags, piece_limit))
+                    if piece_limit is None and base == "motorway":
+                        reason = no_limit(tags, kind)
+                        if reason:
+                            piece["noLimit"] = reason
+                        NO_LIMIT_STATS[reason or "unknown"] += 1
                     LIMIT_STATS["none" if piece_limit is None else "signed" if signed else "implied"] += 1
                     road = json.dumps(piece, separators=(",", ":"))
                     for key in tiles_for(lats[a:b + 1], lons[a:b + 1]):
                         tiles[key][pid] = road
                 count += 1
+    del ends  # memory: the tiles are packed next
     os.makedirs(os.path.join(out_dir, "roads"), exist_ok=True)
     for (x, y), roads in tiles.items():
         payload = ("[" + ",".join(roads.values()) + "]").encode("utf-8")
@@ -865,11 +1167,11 @@ def main(work, site):
     out = os.path.join(site, "v1")
     os.makedirs(out, exist_ok=True)
     extract_urban(work)
+    extract_city_limits(work)
+    signs = load_city_limits(work)  # before the built-up area: F-0618
+    print("Značky obcí: %d" % signs)
     URBAN_CELLS.update(build_urban_cells(work))
     print("Zástavba: %d buněk" % len(URBAN_CELLS))
-    extract_city_limits(work)
-    signs = load_city_limits(work)
-    print("Značky obcí: %d" % signs)
     roads, tiles = build_roads(sorted(glob.glob(os.path.join(work, "roads-*.opl"))), out)
     print("Limity: %s" % LIMIT_STATS)
     if LIMIT_STATS["none"] > 0.05 * max(1, sum(LIMIT_STATS.values())):
