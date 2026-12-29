@@ -584,8 +584,10 @@ def add_ends(ends, wid, kind, nodes, flags, lons, lats, reach=400):
         if not _near_sign(lons[end], lats[end], 2 * reach):
             continue
         along = along or _along(lons, lats)
-        order = range(last + 1) if end == 0 else range(last, -1, -1)
-        change = next((i for i in order if flags[i] != flags[end]), None)
+        # The change is at the first node of the new part in the direction of the way, as in snap_to_signs: nodes
+        # can be hundreds of metres apart, so the node before it would give another distance.
+        changes = [i for i in range(1, last + 1) if flags[i] != flags[i - 1]]
+        change = (changes[0] if end == 0 else changes[-1]) if changes else None
         far = last - end if change is None else change
         ends[nodes[end]].append((wid, kind.replace("_link", ""), abs(along[far] - along[end]),
                                  nodes[far] if change is None else None, flags[end]))

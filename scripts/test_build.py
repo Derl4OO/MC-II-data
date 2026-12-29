@@ -814,6 +814,28 @@ class OneSignTest(unittest.TestCase):
             (a, b), = self.town([(2, 20)], [16], [(0, 16), (16, 40)], reverse)
             self.assertAlmostEqual(b, 16, delta=1, msg=reverse)
 
+    def test_crossroads_with_nodes_far_apart(self):
+        """The Polish village of F-1316 (51.955, 23.382): D-42 and D-43 at a crossroads, 180 m of the village east of it
+        and 380 m west, the last node before the village 250 m further."""
+        x = lambda metres: 23.380771 + metres / (111320 * math.cos(math.radians(51.95483)))
+        line = lambda *metres: ([x(m) for m in metres], [51.95483] * len(metres))
+        build.CITY_LIMITS[(math.floor(x(0) / build.SIGN_CELL), math.floor(51.95483 / build.SIGN_CELL))].append((x(0), 51.95483))
+        for turned in (False, True):
+            ways = {1: (*line(900, 436, 181, 22, 0), [False, False, True, True, True], [11, 12, 13, 14, 10]),
+                    2: (*line(0, -100, -250, -378, -900), [True, True, True, False, False], [10, 21, 22, 23, 24])}
+            if turned:
+                ways = {w: tuple(part[::-1] for part in way) for w, way in ways.items()}
+            ends = build.defaultdict(list)
+            for w, (lons, lats, flags, nodes) in ways.items():
+                build.add_ends(ends, w, "unclassified", nodes, flags, lons, lats)
+            left = 0
+            for w, (lons, lats, flags, nodes) in ways.items():
+                got = build.snap_to_signs(flags, lons, lats, before=build._beyond(ends, nodes[0], w, "unclassified", flags[0]),
+                                          after=build._beyond(ends, nodes[-1], w, "unclassified", flags[-1]))
+                along = build._along(lons, lats)
+                left += sum(along[i + 1] - along[i] for i in range(len(got) - 1) if got[i] and got[i + 1])
+            self.assertGreater(left, 150, turned)  # one side stays; before F-1316 22 m were left
+
     def test_side_road_at_the_cut(self):
         # a road of the same class goes on; a side road of another class ending there does not matter
         way = lambda classes: self.town([(10, 20)], [12], [(0, 12), (12, 40), (12, 13)], classes=classes)
