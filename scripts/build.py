@@ -558,7 +558,9 @@ def _own_signs(flags, along, signs, reach, before, after):
     own = {}
     for group in groups:
         gap, change = min((min(abs(along[j] - along[i]) for j in group), i) for i in changes)
-        if gap <= reach and all(gap < min(abs(along[j] - end) for j in group) for end in ends):
+        # Against a change behind the end the farthest node counts: a sign at the very cut belongs to one way only.
+        widest = max(abs(along[j] - along[change]) for j in group)
+        if gap <= reach and all(widest < min(abs(along[j] - end) for j in group) for end in ends):
             own.setdefault(change, []).extend(group)
     result, start, flag = [], 0, flags[0]
     for i in changes:
