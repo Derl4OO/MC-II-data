@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Small tests of speed limit parsing (python3 -m unittest discover -s scripts -p 'test_*.py')."""
 import json
+import math
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
@@ -719,6 +721,169 @@ def _build_roads_from(lines, cells, cc="cz"):
         build.URBAN_CELLS.clear()
         build.set_country("cz")
         shutil.rmtree(work)
+
+
+class OneSignTest(unittest.TestCase):
+    """F-1316: with one town sign mapped, both ends of the village moved to it and the village was gone (90 not 50)."""
+    STEP = 0.0005  # ~37 m; built-up around nodes 10–20 (~370 m) of a straight road
+
+    def setUp(self):
+        self.addCleanup(build.CITY_LIMITS.clear)
+
+    def town(self, villages, signs, ways=((0, 40),), reverse=(), classes=None):
+        """Nodes in town after the build, for a road of 41 nodes cut into ways at the given nodes."""
+        build.CITY_LIMITS.clear()
+        for i in signs:
+            x, y = 16 + i * self.STEP, 48.0001
+            build.CITY_LIMITS[(math.floor(x / build.SIGN_CELL), math.floor(y / build.SIGN_CELL))].append((x, y))
+        lines = []
+        for w, (a, b) in enumerate(ways):
+            order = range(b, a - 1, -1) if w in reverse else range(a, b + 1)
+            nodes = ",".join(f"n{i + 1}x{16 + i * self.STEP:.4f}y48.0001" for i in order)
+            lines.append(f"w{w + 1} v1 Thighway={(classes or {}).get(w, 'tertiary')} N{nodes}")
+        raw = lambda cells, lon, lat: any(a <= round((lon - 16) / self.STEP) <= b for a, b in villages)
+        with mock.patch.object(build, "is_urban", raw):
+            roads = _build_roads_from(lines, {(0, 0)})
+        parts = {tuple(sorted((a - 1, b - 1))) for r in roads.values() if r["limit"] == 50
+                 for a, b in zip(r["nodes"], r["nodes"][1:])}
+        self.assertEqual(parts, {tuple(sorted((a - 1, b - 1))) for r in roads.values() if r["town"]
+                                 for a, b in zip(r["nodes"], r["nodes"][1:])})
+        runs = []
+        for a, b in sorted(parts):
+            if runs and runs[-1][1] == a:
+                runs[-1][1] = b
+            else:
+                runs.append([a, b])
+        return [tuple(run) for run in runs]
+
+    def test_no_sign(self):
+        self.assertEqual(self.town([(10, 20)], []), [(10, 21)])
+
+    def test_sign_at_the_entry(self):
+        for sign in (8, 10, 12):
+            (a, b), = self.town([(10, 20)], [sign])
+            self.assertAlmostEqual(a, sign, delta=1, msg=sign)
+            self.assertEqual(b, 21, sign)
+
+    def test_sign_at_the_exit(self):
+        for sign in (18, 21, 23):
+            (a, b), = self.town([(10, 20)], [sign])
+            self.assertEqual(a, 10, sign)
+            self.assertAlmostEqual(b, sign, delta=1, msg=sign)
+
+    def test_sign_in_the_middle_keeps_a_half(self):
+        (a, b), = self.town([(10, 20)], [15])
+        self.assertGreaterEqual(b - a, 5)
+
+    def test_two_signs(self):
+        (a, b), = self.town([(10, 20)], [8, 23])
+        self.assertAlmostEqual(a, 8, delta=1)
+        self.assertAlmostEqual(b, 23, delta=1)
+
+    def test_two_villages_close_together(self):
+        for sign in (14, 16, 18):
+            # the 150 m between them stay town as before F-1316 (the lower limit), nothing of either village is lost
+            self.assertEqual(self.town([(6, 14), (19, 28)], [sign]), [(6, 29)], sign)
+        # each with its own signs
+        first, second = self.town([(6, 14), (19, 28)], [5, 15, 18, 30])
+        for got, sign in zip((*first, *second), (5, 15, 18, 30)):
+            self.assertAlmostEqual(got, sign, delta=1)
+
+    def test_gap_behind_the_sign_stays_filled(self):
+        # houses drawn with a gap right behind the entry sign: town from the sign on, as before F-1316
+        self.assertEqual(self.town([(10, 12), (15, 28)], [9]), [(9, 29)])
+
+    def test_village_on_two_ways(self):
+        for reverse in ((), (0,), (1,), (0, 1)):
+            # cut at the entry sign: the first way is out of town, the village stays on the second one
+            (a, b), = self.town([(10, 20)], [10], [(0, 10), (10, 40)], reverse)
+            self.assertAlmostEqual(a, 10, delta=1, msg=reverse)
+            self.assertAlmostEqual(b, 21, delta=1, msg=reverse)
+            # cut inside the village, the sign near the entry
+            (a, b), = self.town([(10, 20)], [11], [(0, 13), (13, 40)], reverse)
+            self.assertAlmostEqual(a, 11, delta=1, msg=reverse)
+            self.assertAlmostEqual(b, 21, delta=1, msg=reverse)
+            # a short way in the middle: the road is followed over it
+            (a, b), = self.town([(10, 20)], [12], [(0, 12), (12, 14), (14, 40)], reverse)
+            self.assertAlmostEqual(a, 12, delta=1, msg=reverse)
+            self.assertAlmostEqual(b, 21, delta=1, msg=reverse)
+
+    def test_exit_sign_at_the_cut(self):
+        # the village is before the cut, houses drawn 4 nodes behind its exit sign: 50 ends at the sign as before
+        for reverse in ((), (0,), (1,), (0, 1)):
+            (a, b), = self.town([(2, 20)], [16], [(0, 16), (16, 40)], reverse)
+            self.assertAlmostEqual(b, 16, delta=1, msg=reverse)
+
+    def test_side_road_at_the_cut(self):
+        # a road of the same class goes on; a side road of another class ending there does not matter
+        way = lambda classes: self.town([(10, 20)], [12], [(0, 12), (12, 40), (12, 13)], classes=classes)
+        (a, b), = way({2: "unclassified"})
+        self.assertAlmostEqual(a, 12, delta=1)
+        self.assertAlmostEqual(b, 21, delta=1)
+
+    def beyond(self, *ways, urban=True):
+        ends = {}
+        for node, *way in ways:
+            ends.setdefault(node, []).append(tuple(way))
+        return build._beyond(ends, "x", 1, "secondary", urban)
+
+    def test_what_is_behind_the_end(self):
+        self.assertEqual(self.beyond(), 0)
+        self.assertIsNone(self.beyond(urban=False))
+        # own way and another class are left out, the lowest of several wins in a village
+        self.assertEqual(self.beyond(("x", 1, "secondary", 5, None, True), ("x", 2, "secondary", 90, None, True),
+                                     ("x", 3, "secondary", 70, None, True), ("x", 4, "tertiary", 3, None, True)), 70)
+        self.assertEqual(self.beyond(("x", 4, "tertiary", 3, None, True)), 3)
+        self.assertEqual(self.beyond(("x", 2, "secondary", 90, None, False), ("x", 3, "secondary", 70, None, False), urban=False), 90)
+        # a short way is followed, a ring of ways ends, a long way is enough
+        self.assertEqual(self.beyond(("x", 2, "secondary", 30, "y", True), ("y", 2, "secondary", 30, "x", True),
+                                     ("y", 3, "secondary", 50, None, True)), 80)
+        self.assertEqual(self.beyond(("x", 2, "secondary", 30, "y", True), ("y", 3, "secondary", 40, "x", True)), 70)
+        self.assertEqual(self.beyond(("x", 2, "secondary", 30, "x", True)), 30)
+        self.assertEqual(self.beyond(("x", 2, "secondary", 900, "y", True)), 900)
+        # the road behind does not count the village (passes_villages): the change is at the end itself
+        self.assertEqual(self.beyond(("x", 2, "secondary", 900, "y", False)), 0)
+
+    def test_the_road_behind_passes_the_village(self):
+        # DE: a trunk road divides at the exit sign of a village known only from buildings
+        flags = [i >= 10 for i in range(21)]
+        lons, lats = [16 + i * self.STEP for i in range(21)], [48.0001] * 21
+        build.CITY_LIMITS[(math.floor(lons[20] / build.SIGN_CELL), math.floor(lats[20] / build.SIGN_CELL))].append((lons[20], lats[20]))
+        ends = build.defaultdict(list)
+        build.add_ends(ends, 2, "trunk", [20, 21, 22], [False] * 3, [lons[20], 16.012, 16.03], [48.0001] * 3)
+        self.assertEqual(build.snap_to_signs(flags, lons, lats, after=build._beyond(ends, 20, 1, "trunk", True)), flags)
+
+    def test_road_starting_or_ending_in_the_village(self):
+        self.assertEqual(self.town([(0, 8)], [0]), [(0, 9)])      # starts at a crossroads with the sign
+        self.assertEqual(self.town([(32, 40)], [40]), [(32, 40)])  # ends at it
+        (a, b), = self.town([(0, 8)], [7])                         # the exit sign still works
+        self.assertEqual(a, 0)
+        self.assertAlmostEqual(b, 7, delta=1)
+
+    def test_never_less_town_than_before(self):
+        import random
+        rnd = random.Random(1316)
+        for _ in range(300):
+            flags, flag = [], rnd.random() < 0.5
+            while len(flags) < 41:
+                flags += [flag] * rnd.randint(1, 14)
+                flag = not flag
+            flags = flags[:41]
+            lons, lats = [16 + i * self.STEP for i in range(41)], [48.0001] * 41
+            build.CITY_LIMITS.clear()
+            for i in rnd.sample(range(41), rnd.randint(1, 4)):
+                build.CITY_LIMITS[(math.floor(lons[i] / build.SIGN_CELL), math.floor(lats[i] / build.SIGN_CELL))].append((lons[i], lats[i]))
+            with mock.patch.object(build, "_own_signs", lambda f, *a: [False] * len(f)):
+                before = build.snap_to_signs(flags, lons, lats)
+            after = build.snap_to_signs(flags, lons, lats)
+            self.assertTrue(all(b or not a for a, b in zip(before, after)))
+            along = build._along(lons, lats)
+            signs = [i for i in range(41) if build.near_city_limit(lons[i], lats[i])]
+            own = build._own_signs(flags, along, signs, 400, rnd.randint(0, 900), rnd.randint(0, 900))
+            runs = lambda f: 1 + sum(a != b for a, b in zip(f, f[1:]))
+            self.assertEqual(len(own), 41)
+            # Only the first or last part may go to its neighbour – to a sign standing at that very end.
+            self.assertGreaterEqual(runs(own), runs(flags) - (0 in signs) - (40 in signs))
 
 
 class NoLimitTest(unittest.TestCase):
