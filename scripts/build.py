@@ -76,7 +76,7 @@ def variable_signs(tags):
 
 VARIABLE_WORD_RE = re.compile(r"\b(?:signals|variable)\b", re.I)
 # Tags that may give a part of the road (a direction, a lane) or a motorcycle its own number.
-OWN_LIMIT_RE = re.compile(r"maxspeed:(?:forward|backward|lanes|motorcycle)(?::forward|:backward)?")
+OWN_LIMIT_RE = re.compile(r"maxspeed:(?:forward|backward|lanes|motorcycle)(?::forward|:backward)?(?::conditional)?")
 
 def no_limit(tags, kind):
     """Z-034: why a motorway piece has no limit number – "variable" (only variable signs, they may show 80 or 120),
