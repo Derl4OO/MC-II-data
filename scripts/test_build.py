@@ -574,7 +574,7 @@ class TownSignTest(unittest.TestCase):
     def tearDown(self):
         build.CITY_LIMITS.clear()
 
-    def cells(self, cc, sign=None, houses=4, at=(16.0005, 48.0005)):
+    def cells(self, cc, sign=None, houses=4, at=(16.0005, 48.0005), landuse=False, also=None):
         """Built-up cells of a row of 6 touching cells with `houses` buildings each, a sign west of it."""
         import shutil
         import tempfile
@@ -588,6 +588,12 @@ class TownSignTest(unittest.TestCase):
                     lines.append(f"w{i * 100 + k + 1} v1 Tbuilding=yes Nn1x{x}y48.0005,n2x{x}y48.0006,n1x{x}y48.0005\n")
             with open(os.path.join(work, f"buildings-{cc}.json"), "w", encoding="utf-8") as f:
                 json.dump(sorted(build._dense_cells(lines)), f)
+            if also:  # the same buildings in the file of another country
+                shutil.copy(os.path.join(work, f"buildings-{cc}.json"), os.path.join(work, f"buildings-{also}.json"))
+            if landuse:
+                ring = [[16.0, 48.0], [16.02, 48.0], [16.02, 48.002], [16.0, 48.002], [16.0, 48.0]]
+                with open(os.path.join(work, f"urban-{cc}.geojsonseq"), "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"geometry": {"type": "Polygon", "coordinates": [ring]}}) + "\n")
             with open(os.path.join(work, f"signs-{cc}.opl"), "w", encoding="utf-8") as f:
                 if sign:
                     f.write(f"n1 v1 Ttraffic_sign={sign} x{at[0]} y{at[1]}\n")
@@ -626,16 +632,27 @@ class TownSignTest(unittest.TestCase):
         without = _build_roads_from([road], self.cells("at") | {(0, 0)}, "at")
         self.assertEqual([r["limit"] for r in without.values()], [100])
 
-    def test_not_on_trunk_roads_and_motorroads(self):
+    def test_not_on_roads_that_pass_villages(self):
         """A bypass next to the houses of a village known only from buildings keeps its limit; with landuse as before."""
-        cells = self.cells("de", "DE:310")
-        for tags, limit in (("highway=trunk", 100), ("highway=trunk_link", 100), ("highway=primary,motorroad=yes", 100),
-                            ("highway=primary", 50)):
-            road = SignedTownSplitTest().road(tags, [16.002, 16.004, 16.006]).replace("48.0001", "48.0005")
-            self.assertEqual({r["limit"] for r in _build_roads_from([road], cells, "de").values()}, {limit}, tags)
-            build.SIGN_VILLAGE_CELLS.clear()  # the same cells from landuse
-            self.assertEqual({r["limit"] for r in _build_roads_from([road], cells, "de").values()}, {50}, tags)
-            build.SIGN_VILLAGE_CELLS.update(cells)
+        self.addCleanup(build.SIGN_VILLAGE_CELLS.clear)
+        for landuse in (False, True):
+            cells = self.cells("de", "DE:310", landuse=landuse)
+            for tags, limit in (("highway=trunk,oneway=yes", 100), ("highway=trunk_link", 100), ("highway=primary,motorroad=yes", 100),
+                                ("highway=trunk", 50), ("highway=trunk,junction=roundabout", 50), ("highway=primary,oneway=yes", 50)):
+                road = SignedTownSplitTest().road(tags, [16.002, 16.004, 16.006]).replace("48.0001", "48.0005")
+                limits = {r["limit"] for r in _build_roads_from([road], cells, "de").values()}
+                self.assertEqual(limits, {50 if landuse else limit}, (tags, landuse))
+
+    def test_cells_only_at_signs(self):
+        self.addCleanup(build.SIGN_VILLAGE_CELLS.clear)
+        self.assertEqual(self.cells("at", "AT:53.17a"), build.SIGN_VILLAGE_CELLS)
+        self.cells("at", "AT:53.17a", landuse=True)
+        self.assertEqual(build.SIGN_VILLAGE_CELLS, set())  # landuse knows them too
+        self.cells("at", "AT:53.17a", also="cz")
+        self.assertEqual(build.SIGN_VILLAGE_CELLS, set())  # and so does a country with the plain rule
+        for cc in ("cz", "hu"):
+            self.assertEqual(len(self.cells(cc)), 6)
+            self.assertEqual(build.SIGN_VILLAGE_CELLS, set(), cc)
 
 
 class TownFlagTest(unittest.TestCase):

@@ -401,11 +401,13 @@ def build_urban_cells(work):
                         _fill_ring(cells, [tuple(p[:2]) for p in polygon[0]])  # outer ring; holes ignored
     landuse = len(cells)
     # Building fallback: a cell with several buildings counts as built-up.
-    for path in sorted(glob.glob(os.path.join(work, "buildings-*.json"))):
+    # Countries without the sign rule first: a cell known also from them is not "only at a sign".
+    files = [(BUILDING_COUNTRIES.get(os.path.basename(path)[len("buildings-"):-len(".json")]) == "signs", path)
+             for path in glob.glob(os.path.join(work, "buildings-*.json"))]
+    for at_sign, path in sorted(files):
         with open(path, encoding="utf-8") as f:
             dense = {tuple(key) for key in json.load(f)}
-        cc = os.path.basename(path)[len("buildings-"):-len(".json")]
-        if BUILDING_COUNTRIES.get(cc) == "signs":
+        if at_sign:
             dense = _with_town_sign(dense)
             SIGN_VILLAGE_CELLS.update(dense - cells)
         cells |= dense
@@ -593,8 +595,8 @@ def implied_limit(tags, kind, urban, lat=None, lon=None):
     return rules.get("rural")
 
 URBAN_CELLS = set()
-# F-0618: the part of URBAN_CELLS known only from buildings at a town sign (DE, AT, PL). Not used for trunk roads and
-# motorroads: they pass houses without entering the village (DE 25 km of them would get 50 instead of 100).
+# F-0618: the part of URBAN_CELLS known only from buildings at a town sign (DE, AT, PL). Not used where
+# passes_villages() says so (DE 25 km of such roads would get 50 instead of 100).
 SIGN_VILLAGE_CELLS = set()
 # Quality check written to meta.json: road pieces with a posted limit, with a default limit, and without any.
 LIMIT_STATS = {"signed": 0, "implied": 0, "none": 0}
@@ -625,6 +627,13 @@ def oneway(tags, kind):
     if v in ("-1", "reverse"): return -1
     if v in ("no", "0", "false"): return 0
     return 1 if kind in ("motorway", "motorway_link") or tags.get("junction") == "roundabout" else 0
+
+def passes_villages(tags, kind):
+    """F-0618: a motorroad, a slip road or one carriageway of a trunk road runs past houses without entering the village.
+    A plain two-way trunk road does lead through villages, and so does a roundabout on it."""
+    if tags.get("junction") in ("roundabout", "circular"):
+        return False
+    return tags.get("motorroad") == "yes" or kind == "trunk_link" or kind == "trunk" and oneway(tags, kind) != 0
 
 def tiles_for(lats, lons):
     keys = set()
@@ -670,8 +679,7 @@ def build_roads(files, out_dir):
                 signed = speed_limit(tags, "") is not None
                 # F-0763: built-up area (after the village signs) along the road – the apps take "town" from here
                 # instead of guessing it from a 50 limit (wrong in AL 40, GR 30 and on a signed 50 outside villages).
-                fast = kind.replace("_link", "") == "trunk" or tags.get("motorroad") == "yes"
-                cells = fast_cells if fast else URBAN_CELLS
+                cells = fast_cells if passes_villages(tags, kind) else URBAN_CELLS
                 flags = snap_to_signs([is_urban(cells, lons[i], lats[i]) for i in range(len(nodes))], lons, lats) \
                     if URBAN_CELLS else None
                 base = kind.replace("_link", "")
