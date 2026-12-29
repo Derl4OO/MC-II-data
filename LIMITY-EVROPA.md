@@ -61,7 +61,7 @@ Obě jsou v dílu silnice (`roads/<x>_<y>.bin`), obě nepovinná. Verze, které 
  "timesDays": [{"limit": 30, "days": "1111100", "hours": "07:00-17:00"}]}
 ```
 **`noLimit`** je jen u `motorway` a `motorway_link` a jen když je `limit` prázdný:
-- `"none"` = výslovně bez obecného limitu (německá dálnice). Jen tady smí aplikace ukázat „bez omezení“, a to jen když zrovna neplatí `times`, `timesDays` ani `wet`.
+- `"none"` = výslovně bez obecného limitu (německá dálnice). Jen tady smí aplikace ukázat „bez omezení“, a to jen když zrovna neplatí `times`, `timesDays` ani `wet` (viz výsledný limit níže).
 - `"variable"` = limit ukazují světelné značky. Nikdy neukazovat jako „bez omezení“.
 - pole chybí nebo má jinou hodnotu = nevíme.
 
@@ -69,7 +69,8 @@ Obě jsou v dílu silnice (`roads/<x>_<y>.bin`), obě nepovinná. Verze, které 
 - `days`: 7 znaků, pondělí až neděle, `1` = platí. `hours`: `HH:MM-HH:MM`, konec už neplatí, celý den = `00:00-24:00`.
 - Čas přes půlnoc (`22:00-06:00`) patří ke dni, kdy začal: v sobotu ve 2:00 platí záznam s pátkem.
 - Den a čas podle místního času silnice.
-- Výsledný limit: spočítat jako dosud (`times`, pak `wet`, pak `limit`). Pak vzít všechny záznamy `timesDays`, které právě platí (může jich být víc najednou), a použít nejnižší číslo z nich a z dosavadního výsledku. Když dosavadní výpočet nedá nic, platí `timesDays`.
-- Je vždy nižší než `limit`, nebo je `limit` prázdný. Svátky a prázdniny data neznají, i tehdy se ukáže nižší limit.
+- Záznam v `timesDays` je vždy nižší než `limit`, nebo je `limit` prázdný. Svátky a prázdniny data neznají, i tehdy se ukáže nižší limit.
+- **Výsledný limit (F-1317) = nejnižší číslo ze všech limitů, které právě platí:** `limit`, všechny platné záznamy `times`, všechny platné záznamy `timesDays` a za deště `wet`. Jedinou výjimkou je `times` vyšší než `limit` (v noci 50 místo 30): v tu dobu nahrazuje `limit`, `wet` a `timesDays` ho ale dál mohou snížit. Žádný z nich nemá přednost jen proto, že je v datech první.
+- „Bez omezení“ (`noLimit` = `"none"`) ukázat, jen když neplatí žádný z těchto limitů. Příklad: 130 ve dne a 80 za mokra → ve dne za deště 80, v noci za sucha „bez omezení“, v noci za deště 80.
 
 Mezipaměť silnic v iPhonu ukládá jen pole, která aplikace zná: s novou verzí je potřeba zvýšit `cacheRule`.
