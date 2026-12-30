@@ -339,7 +339,6 @@ class OsmTimestampTest(InFolder):
         fake.LIMIT_STATS = {"signed": 90, "implied": 5, "none": 5}
         fake.NO_LIMIT_STATS = {"none": 3, "variable": 1, "unknown": 1}
         fake.CONDITIONAL_UNREAD = {"days": 40, "season": 0, "other": 0}
-        fake.TOWN_GAPS = {"150": 2, "100": 3}
         with mock.patch.object(region, "build", fake), mock.patch.object(region, "osmium"), \
                 mock.patch.object(region, "country", return_value={"id": "cz", "limits": True}), \
                 mock.patch.object(region.moto_tiles, "read_curves", return_value=[]), \
@@ -347,7 +346,7 @@ class OsmTimestampTest(InFolder):
             stats = region.run("cz", "work", "out")
         order = [c[0] for c in fake.mock_calls]
         self.assertLess(order.index("load_city_limits"), order.index("build_urban_cells"))
-        self.assertEqual((stats["citySigns"], stats["noLimit"]["variable"], stats["conditionalUnread"]["days"], stats["townGaps"]["150"]), (7, 1, 40, 2))
+        self.assertEqual((stats["citySigns"], stats["noLimit"]["variable"], stats["conditionalUnread"]["days"]), (7, 1, 40))
         self.assertAlmostEqual(region.none_share(stats), 0.05)  # the new counts stay out of the check
         fake.load_city_limits.return_value, fake.BUILDING_COUNTRIES = 0, {"cz": "signs"}
         with mock.patch.object(region, "build", fake), mock.patch.object(region, "osmium"), \

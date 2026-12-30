@@ -96,7 +96,6 @@ def run(cc, work, out):
         stats["roads"], _ = build.build_roads([os.path.join(work, f"roads-{cc}.opl")], out)
         stats["limits"] = dict(build.LIMIT_STATS)
         stats["noLimit"] = dict(build.NO_LIMIT_STATS)
-        stats["townGaps"] = dict(sorted(build.TOWN_GAPS.items()))
         stats["conditionalUnread"] = dict(build.CONDITIONAL_UNREAD)
     stats["cams"] = build.build_points([os.path.join(work, f"cams-{cc}.opl")], os.path.join(out, "radars.json"),
                                        lambda t: t.get("highway") == "speed_camera")

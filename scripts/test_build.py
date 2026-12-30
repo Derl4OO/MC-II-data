@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Small tests of speed limit parsing (python3 -m unittest discover -s scripts -p 'test_*.py')."""
-import array
 import json
 import math
 import os
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
@@ -735,9 +733,8 @@ class OneSignTest(unittest.TestCase):
     def town(self, villages, signs, ways=((0, 40),), reverse=(), classes=None):
         """Nodes in town after the build, for a road of 41 nodes cut into ways at the given nodes."""
         build.CITY_LIMITS.clear()
-        for i in signs:  # node, or metres from node 15 as text (12 m beside the road)
-            x, y = (16 + i * self.STEP, 48.0001) if not isinstance(i, str) else \
-                (16 + 15 * self.STEP + float(i) / (111320 * math.cos(math.radians(48.0001))), 48.0002)
+        for i in signs:
+            x, y = 16 + i * self.STEP, 48.0001
             build.CITY_LIMITS[(math.floor(x / build.SIGN_CELL), math.floor(y / build.SIGN_CELL))].append((x, y))
         lines = []
         for w, (a, b) in enumerate(ways):
@@ -1068,205 +1065,6 @@ class ConditionalLimitTest(unittest.TestCase):
         self.assertEqual(len(_build_roads_from([road], SignedTownSplitTest.VILLAGE)), 2)
         self.assertEqual({k: v - before[k] for k, v in build.CONDITIONAL_UNREAD.items()},
                          {"days": 0, "season": 0, "other": 0, "higher": 1})
-
-
-class ShortGapTest(unittest.TestCase):
-    """F-1366: a short piece without houses inside a village got the rural limit (Plzeň, Bílá Hora: 50, 90 for 107 m, 50)."""
-    STEP = OneSignTest.STEP  # ~37 m: 3 pieces between nodes ~112 m, 4 ~149 m, 5 ~186 m
-    town = OneSignTest.town
-    TWO = [(6, 14), (18, 28)]  # 112 m between them
-
-    def setUp(self):
-        self.addCleanup(build.CITY_LIMITS.clear)
-        self.by_houses = build._houses_by
-        patcher = mock.patch.object(build, "_houses_by", lambda lines: 2)  # the houses have their own tests below
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def with_houses(self, houses, *args):
-        """town() with the real buildings: [(metres along the road from node 15, metres aside)], read from a file."""
-        kx = 111320 * math.cos(math.radians(48.0001))
-        lines = [f"w{i} v1 Tbuilding=yes Nn1x{16 + 15 * self.STEP + m / kx:.7f}y{48.0001 + aside / 110540:.7f},n2x1y1\n"
-                 for i, (m, aside) in enumerate(houses)]
-        positions = array.array("i")
-        build._dense_cells(lines, positions)
-        with tempfile.TemporaryDirectory() as work, mock.patch.object(build, "_houses_by", self.by_houses):
-            path = os.path.join(work, "houses-cz.bin")
-            with open(path, "wb") as f:
-                positions.tofile(f)
-            with mock.patch.object(build, "HOUSE_FILES", [path]):
-                try:
-                    return self.town(*args)
-                finally:
-                    build.HOUSES.clear()
-
-    def test_houses_by_the_gap(self):
-        # the gap: nodes 15–18, 0–112 m
-        for houses, filled in (([], False), ([(50, 30)], False), ([(50, 30), (60, -30)], True), ([(50, 30), (50, 30)], True),
-                               ([(50, 59), (60, -59)], True), ([(50, 59), (60, -61)], False),
-                               ([(-55, 0), (167, 0)], True), ([(-65, 0), (50, 10)], False), ([(177, 0), (50, 10)], False)):
-            for ways in ([(0, 40)], [(0, 16), (16, 40)], [(0, 15), (15, 18), (18, 40)], [(0, 15), (15, 16), (16, 17), (17, 18), (18, 40)]):
-                # drawn the other way round, the gap is one node further back: only the houses in its middle are the same
-                for reverse in ((), tuple(range(len(ways))))[:2 if max((abs(m - 55) for m, _ in houses), default=0) < 10 else 1]:
-                    with self.subTest(houses=houses, ways=ways, reverse=reverse):
-                        got = self.with_houses(houses, self.TWO, [], ways, reverse)
-                        self.assertEqual(len(got), 1 if filled else 2)
-
-    def test_houses_after_a_moved_edge(self):
-        # guessed 260 m apart; the sign at node 15 moves the second edge there, so the gap is 149 m and its houses are read
-        both = [(6, 10), (18, 28)]
-        with mock.patch.object(build, "GAP_SIGN", 0):
-            for ways in ([(0, 40)], [(0, 13), (13, 40)]):
-                self.assertEqual(self.with_houses([], both, ["0"], ways), [(6, 11), (15, 29)])
-                self.assertEqual(self.with_houses([(-75, 30), (-65, -30)], both, ["0"], ways), [(6, 29)])
-
-    def test_only_houses_by_gaps_are_kept(self):
-        with mock.patch.object(build, "GAP_CELLS", {(math.floor(16 / build.CELL_LON), math.floor(48.0001 / build.CELL_LAT))}), \
-                tempfile.TemporaryDirectory() as work:
-            path = os.path.join(work, "houses-cz.bin")
-            with open(path, "wb") as f:
-                array.array("i", [16000000, 48000100, 16100000, 48000100]).tofile(f)
-            with mock.patch.object(build, "HOUSE_FILES", [path]):
-                build.load_gap_houses()
-        self.addCleanup(build.HOUSES.clear)
-        self.assertEqual(sum(build.HOUSES.values(), []), [(16.0, 48.0001)])
-
-    def test_filled(self):
-        for reverse in ((), (0,)):
-            self.assertEqual(len(self.town(self.TWO, [], reverse=reverse)), 1, reverse)
-        self.assertEqual(self.town(self.TWO, []), [(6, 29)])
-        self.assertEqual(self.town([(6, 14), (19, 28)], []), [(6, 29)])        # 149 m
-        self.assertEqual(self.town([(2, 9), (12, 20), (24, 33)], []), [(2, 34)])  # two gaps in a row
-
-    def test_long_gap_stays(self):
-        self.assertEqual(self.town([(6, 14), (20, 28)], []), [(6, 15), (20, 29)])  # 186 m
-
-    def test_exact_length(self):
-        x = lambda metres: 16 + metres / (111320 * math.cos(math.radians(48.0001)))
-        for metres, filled in ((149, True), (151, False)):
-            lons = [x(m) for m in (-200, -100, 0, metres, metres + 100)]
-            got = build.fill_short_gaps([True, True, False, True, True], lons, [48.0001] * 5)
-            self.assertEqual(got, [True, True, filled, True, True], metres)
-
-    def test_over_more_ways(self):
-        for reverse in ((), (0,), (1,), (2,), (0, 1, 2)):
-            for ways in ([(0, 16), (16, 40)], [(0, 15), (15, 18), (18, 40)], [(0, 15), (15, 17), (17, 40)], [(0, 14), (14, 16), (16, 40)]):
-                with self.subTest(reverse=reverse, ways=ways):
-                    run, = self.town(self.TWO, [], ways, [w for w in reverse if w < len(ways)])
-                    self.assertAlmostEqual(run[0], 6, delta=1)
-                    self.assertAlmostEqual(run[1], 29, delta=1)
-        self.assertEqual(len(self.town([(6, 14), (22, 28)], [], [(0, 18), (18, 40)])), 2)  # 260 m, each half under 150
-
-    def test_sign_stays(self):
-        self.assertEqual(len(self.town(self.TWO, [15, 18])), 2)
-        for ways in (((0, 40),), ((0, 16), (16, 40)), ((0, 15), (15, 18), (18, 40)), ((0, 15), (15, 16), (16, 17), (17, 18), (18, 40))):
-            for metres in ("55", "-40", "150"):  # in the gap between its nodes, 40 m before and behind it
-                with mock.patch.object(build, "near_city_limit", lambda *a: False):  # does not move the edges
-                    self.assertEqual(self.town(self.TWO, [metres], ways), [(6, 15), (18, 29)], (ways, metres))
-            with mock.patch.object(build, "near_city_limit", lambda *a: False):
-                self.assertEqual(len(self.town(self.TWO, ["-60"], ways)), 1, ways)
-
-    def test_moved_edge_of_the_next_way(self):
-        # the village on the second way starts at its sign 9 nodes further, so the gap is long: nothing is filled
-        self.assertEqual(self.town([(2, 14), (17, 40)], [24], [(0, 16), (16, 40)])[0], (2, 15))
-
-    def test_one_side_only(self):
-        self.assertEqual(self.town([(6, 14)], []), [(6, 15)])
-        self.assertEqual(self.town([(6, 37)], []), [(6, 38)])                       # the road ends 74 m behind
-        self.assertEqual(self.town([(6, 14)], [], [(0, 17), (17, 40)]), [(6, 15)])
-        # another class goes on in the village; two roads go on and only one of them is in a village
-        self.assertEqual(self.town(self.TWO, [], [(0, 16), (16, 40)], classes={1: "secondary"}), [(6, 15), (18, 29)])
-        lines = lambda third: ["w1 v1 Thighway=tertiary Nn1x16.0y48.0001,n2x16.001y48.0001,n3x16.0015y48.0001",
-                               "w2 v1 Thighway=tertiary Nn3x16.0015y48.0001,n4x16.002y48.0001,n5x16.003y48.0001",
-                               f"w3 v1 Thighway=tertiary Nn3x16.0015y48.0001,n6x16.0016y{third},n7x16.0017y{third}"]
-        for third, limit in ((48.02, 90), (48.0005, 50)):
-            raw = lambda cells, lon, lat: lat < 48.01 and lon not in (16.001, 16.0015)
-            with mock.patch.object(build, "is_urban", raw):
-                roads = _build_roads_from(lines(third), {(0, 0)})
-            self.assertEqual({r["limit"] for i, r in roads.items() if i // 100 == 1 or i == 1}, {50, limit}, third)
-
-    def test_next_way_with_a_posted_limit(self):
-        # 70 along the houses is no village (as "town" says), 50 is; a posted 90 in the gap itself is never crossed
-        raw = lambda cells, lon, lat: any(a <= round((lon - 16) / self.STEP) <= b for a, b in self.TWO)
-        way = lambda w, a, b, tags="": f"w{w} v1 Thighway=tertiary{tags} N" + ",".join(
-            f"n{i + 1}x{16 + i * self.STEP:.4f}y48.0001" for i in range(a, b + 1))
-        for second, third, filled in (("", ",maxspeed=70", False), ("", ",maxspeed=50", True), (",maxspeed=90", "", False), ("", "", True)):
-            with mock.patch.object(build, "is_urban", raw):
-                roads = _build_roads_from([way(1, 0, 16), way(2, 16, 18, second), way(3, 18, 40, third)], {(0, 0)})
-            got = {(r["nodes"][0] - 1, r["nodes"][-1] - 1): r["limit"] for r in roads.values()}
-            self.assertEqual(got.get((15, 16), 50), 50 if filled else 90, (second, third))
-
-    def test_other_roads_stay(self):
-        for tags in ("highway=tertiary,maxspeed=50", "highway=tertiary,maxspeed=70", "highway=tertiary,maxspeed=90",
-                     "highway=tertiary,maxspeed:type=CZ:rural", "highway=tertiary,maxspeed=none", "highway=motorway", "highway=primary_link",
-                     "highway=primary,motorroad=yes", "highway=trunk,oneway=yes", "highway=tertiary,maxspeed=signals"):
-            nodes = ",".join(f"n{i + 1}x{16 + i * self.STEP:.4f}y48.0001" for i in range(41))
-            raw = lambda cells, lon, lat: any(a <= round((lon - 16) / self.STEP) <= b for a, b in self.TWO)
-            with mock.patch.object(build, "is_urban", raw):
-                got = _build_roads_from([f"w1 v1 T{tags} N{nodes}"], {(0, 0)})
-                with mock.patch.object(build, "SHORT_GAP", -1):
-                    before = _build_roads_from([f"w1 v1 T{tags} N{nodes}"], {(0, 0)})
-            self.assertEqual(got, before, tags)
-
-    def test_never_less_town(self):
-        import random
-        rnd = random.Random(1366)
-        for _ in range(300):
-            flags = [rnd.random() < 0.5 for _ in range(41)]
-            lons, lats = [16 + i * self.STEP for i in range(41)], [48.0001] * 41
-            got = build.fill_short_gaps(flags, lons, lats)
-            self.assertTrue(all(b or not a for a, b in zip(flags, got)))
-
-    def test_no_limit_goes_up(self):
-        """Every piece of the road on random villages, ways and a border of regions: the same limit as before or lower."""
-        import random
-        rnd = random.Random(150)
-        regions = lambda lat, lon: {**build.RULES, "urban": 50 if lon < 16.0075 else 30}
-        filled = 0
-        for _ in range(150):
-            town = [rnd.random() < 0.6 for _ in range(41)]
-            cuts = sorted({0, 40, *rnd.sample(range(1, 40), rnd.randint(0, 5))})
-            lines = [f"w{w + 1} v1 Thighway=tertiary N" + ",".join(
-                f"n{i + 1}x{16 + i * self.STEP:.4f}y48.0001" for i in range(a, b + 1)) for w, (a, b) in enumerate(zip(cuts, cuts[1:]))]
-            got = []
-            for longest in (-1, 150):
-                with mock.patch.object(build, "is_urban", lambda cells, lon, lat: town[round((lon - 16) / self.STEP)]), \
-                        mock.patch.object(build, "region_rules", regions), mock.patch.object(build, "SHORT_GAP", longest):
-                    roads = _build_roads_from(lines, {(0, 0)})
-                got.append({n: r["limit"] for r in roads.values() for n in r["nodes"][:-1]})
-            self.assertTrue(all(got[1][n] <= got[0][n] for n in got[0]), (town, cuts))
-            filled += got[0] != got[1]
-        self.assertGreater(filled, 100)
-
-    def test_border_of_regions(self):
-        with mock.patch.object(build, "region_rules", lambda lat, lon: {**build.RULES, "urban": 50 if lon < 16.0075 else 30}):
-            nodes = ",".join(f"n{i + 1}x{16 + i * self.STEP:.4f}y48.0001" for i in range(41))
-            with mock.patch.object(build, "is_urban", lambda c, lon, lat: any(a <= round((lon - 16) / self.STEP) <= b for a, b in self.TWO)):
-                roads = _build_roads_from([f"w1 v1 Thighway=tertiary N{nodes}"], {(0, 0)})
-        self.assertEqual(next(r["limit"] for r in roads.values() if 21 in r["nodes"][:-1]), 30)
-
-    def test_road_goes_on_in_more_ways(self):
-        behind = lambda *ways: build._gap_behind({"x": list(ways), "y": [(2, "tertiary", (30, False, "x", ())), (5, "tertiary", (40, True, None, ()))]},
-                                                 "x", 1, "tertiary", 400)
-        near, far = (3, "tertiary", (0, False, None, ())), (4, "tertiary", (200, False, None, ()))
-        self.assertEqual(behind(near, far)[0], 200)  # the farthest village counts
-        self.assertEqual(behind(far, near)[0], 200)
-        self.assertIsNone(behind(near, (4, "tertiary", None)))
-        self.assertIsNone(behind(near, (4, "tertiary", (401, False, None, ()))))
-        self.assertEqual(behind(near, (4, "secondary", None))[0], 0)
-        self.assertEqual(behind((2, "tertiary", (30, False, "y", ())))[:2], (70, True))
-        self.assertIsNone(behind((2, "tertiary", (30, False, "x", ()))))  # a ring
-        self.assertIsNone(behind())
-
-    def test_counted_once(self):
-        count = lambda *args: (build.TOWN_GAPS.clear(), self.town(*args), dict(build.TOWN_GAPS))[2]
-        self.addCleanup(build.TOWN_GAPS.clear)
-        self.assertEqual(count(self.TWO, []), {"150": 1, "filled": 1})
-        self.assertEqual(count([(6, 14), (20, 28)], []), {"200": 1})
-        for reverse in ((), (0,), (1,), (0, 1, 2)):
-            self.assertEqual(count(self.TWO, [], [(0, 15), (15, 17), (17, 40)], reverse), {"150 ways": 1, "filled": 1}, reverse)
-        self.assertEqual(count(self.TWO, [15, 18]), {"150 sign": 1})
-        self.assertEqual(count([(6, 14)], []), {})
 
 
 class SignedTownSplitTest(unittest.TestCase):
