@@ -16,7 +16,7 @@ Output (site/v1/):
 Data © OpenStreetMap contributors, ODbL.
 """
 import glob, json, math, os, re, shutil, subprocess, sys, time, zlib
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import translit
 
@@ -614,6 +614,99 @@ def _beyond(ends, node, wid, kind, urban, reach=400, seen=()):
         return min(found)
     return None if None in found else max(found)
 
+# --- Short gaps in a village (F-1366) ---
+# The built-up area is guessed from the map, so inside a village a short piece without drawn houses got the rural limit
+# (Plzeň, Bílá Hora: 50, then 90 for 107 m, then 50). Such a piece is town when a village follows on both sides within
+# SHORT_GAP metres and no village sign stands by it. Only ever adds town, never takes it away (F-1316).
+SHORT_GAP = 150
+GAP_SIGN = 50     # metres from the gap in which a sign keeps it
+GAP_LENGTHS = (50, 100, 150, 200, 300, 400)
+TOWN_GAPS = Counter()  # quality check for meta.json: gaps by length ("150" = 101–150 m), "ways" = over more ways, "sign"
+
+def _gap_road(tags, kind, limit):
+    """Roads whose gaps may be filled: no posted limit, and a kind that leads through villages."""
+    return limit is None and kind.replace("_link", "") == kind and kind not in ("motorway", "residential", "living_street") \
+        and not passes_villages(tags, kind) and not variable_signs(tags) and tags.get("maxspeed", "").strip().lower() != "none"
+
+def _sign_by(lons, lats, a, b):
+    """A village sign within GAP_SIGN metres of the line between nodes a and b."""
+    for i in range(a, max(b, a + 1)):
+        j = min(i + 1, len(lons) - 1)
+        kx, ky = 111320 * math.cos(math.radians(lats[i])), 110540
+        rx, ry = GAP_SIGN / kx, GAP_SIGN / ky
+        for cx in range(math.floor((min(lons[i], lons[j]) - rx) / SIGN_CELL), math.floor((max(lons[i], lons[j]) + rx) / SIGN_CELL) + 1):
+            for cy in range(math.floor((min(lats[i], lats[j]) - ry) / SIGN_CELL), math.floor((max(lats[i], lats[j]) + ry) / SIGN_CELL) + 1):
+                for x, y in CITY_LIMITS.get((cx, cy), ()):
+                    dx, dy = (lons[j] - lons[i]) * kx, (lats[j] - lats[i]) * ky
+                    px, py = (x - lons[i]) * kx, (y - lats[i]) * ky
+                    t = min(max((px * dx + py * dy) / (dx * dx + dy * dy), 0), 1) if dx or dy else 0
+                    if math.hypot(px - t * dx, py - t * dy) <= GAP_SIGN:
+                        return True
+    return False
+
+def add_gap_ends(gaps, wid, kind, nodes, flags, lons, lats, limit, may_fill):
+    """For both ends of a way: metres from the end to the village on this way and whether a sign stands by them; the whole
+    length and the node at the other end when there is no village on it; None = the village does not follow here."""
+    along, last = _along(lons, lats), len(nodes) - 1
+    town = flags if limit is None or limit <= 60 else [False] * len(flags)
+    # The piece between nodes i and i + 1 has the flag of node i (build_roads).
+    for end, parts in ((0, range(last)), (last, range(last - 1, -1, -1))):
+        first = next((i for i in parts if town[i]), None)
+        far = last - end if first is None else first if end == 0 else first + 1
+        metres = abs(along[far] - along[end])
+        entry = None
+        if metres == 0 and first is not None:
+            entry = (0, False, None)
+        elif may_fill and metres <= GAP_LENGTHS[-1]:
+            entry = (metres, _sign_by(lons, lats, min(end, far), max(end, far)), nodes[far] if first is None else None)
+        gaps[nodes[end]].append((wid, kind, entry))
+
+def _gap_behind(gaps, node, wid, kind, reach, seen=()):
+    """(metres, sign, ways) to the village on the road that continues behind this node (the same class). Where it goes on
+    in more ways, a village must follow on all of them, the farthest counts. None = no village there."""
+    seen, worst = (*seen, wid), None
+    for other, other_kind, entry in gaps.get(node, ()):
+        if other in seen or other_kind != kind:
+            continue
+        if entry is None:
+            return None
+        metres, sign, far = entry
+        ways = (other,) if metres else ()
+        if far is not None:
+            more = _gap_behind(gaps, far, other, kind, reach - metres, seen) if metres <= reach and len(seen) < 8 else None
+            if more is None:
+                return None
+            metres, sign, ways = metres + more[0], sign or more[1], ways + more[2]
+        if metres > reach:
+            return None
+        worst = (max(metres, worst[0]), sign or worst[1], ways + worst[2]) if worst else (metres, sign, ways)
+    return worst
+
+def fill_short_gaps(flags, lons, lats, before=None, after=None, wid=0):
+    """before / after: _gap_behind the first / last node of the way."""
+    along, last = _along(lons, lats), len(flags) - 1
+    filled, i = list(flags), 0
+    while i < last:
+        if flags[i]:
+            i += 1
+            continue
+        end = next((k for k in range(i, last) if flags[k]), last)
+        left = (0, False, ()) if i else before
+        right = (0, False, ()) if end < last else after
+        if left and right:
+            metres = along[end] - along[i] + left[0] + right[0]
+            ways = left[2] + right[2]
+            sign = left[1] or right[1] or _sign_by(lons, lats, i, end)
+            if metres <= GAP_LENGTHS[-1] and all(wid < other for other in ways):  # a gap over more ways counts once
+                name = next(str(length) for length in GAP_LENGTHS if metres <= length)
+                TOWN_GAPS[name + (" ways" if ways else "") + (" sign" if sign else "")] += 1
+            if metres <= SHORT_GAP and not sign:
+                filled[i:end] = [True] * (end - i)
+                if end == last:
+                    filled[last] = True
+        i = end
+    return filled
+
 def is_urban(cells, lon, lat):
     cx, cy = math.floor(lon / CELL_LON), math.floor(lat / CELL_LAT)
     return any((cx + dx, cy + dy) in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1))
@@ -741,10 +834,12 @@ def _in_town(tags, kind, lons, lats, fast_cells):
     return [is_urban(cells, lon, lat) for lon, lat in zip(lons, lats)]
 
 def road_ends(files, fast_cells):
-    """F-1316: node -> what the ways ending there look like behind it (add_ends). Read before the roads are built."""
-    ends = defaultdict(list)
-    if not CITY_LIMITS or not URBAN_CELLS:
-        return ends
+    """Node -> what the ways ending there look like behind it, for the village signs (F-1316, add_ends) and for the short
+    gaps (F-1366, add_gap_ends). Read before the roads are built."""
+    ends, gaps = defaultdict(list), defaultdict(list)
+    if not URBAN_CELLS:
+        return ends, gaps
+    moved = []  # ways whose village edge can move to a sign: their gaps are known only when all the ends are
     for path in files:
         with open(path, encoding="utf-8") as f:
             for line in f:
@@ -758,16 +853,34 @@ def road_ends(files, fast_cells):
                 if not nodes or len(nodes) < 2 or any(n[1] is None or n[2] is None for n in nodes):
                     continue
                 lons, lats = [round(n[1], 6) for n in nodes], [round(n[2], 6) for n in nodes]
-                if any(_near_sign(lons[i], lats[i], 800) for i in (0, -1)):
-                    add_ends(ends, wid, m.group(1), [n[0] for n in nodes],
-                             _in_town(tags, m.group(1), lons, lats, fast_cells), lons, lats)
-    return ends
+                kind, ids = m.group(1), [n[0] for n in nodes]
+                flags = _in_town(tags, kind, lons, lats, fast_cells)
+                if CITY_LIMITS and any(_near_sign(lons[i], lats[i], 800) for i in (0, -1)):
+                    add_ends(ends, wid, kind, ids, flags, lons, lats)
+                if kind.endswith("_link"):
+                    continue
+                limit = speed_limit(tags, kind)
+                way = (wid, kind, ids, flags, lons, lats, limit, _gap_road(tags, kind, limit))
+                if CITY_LIMITS and flags.count(flags[0]) != len(flags) and any(map(near_city_limit, lons, lats)):
+                    moved.append(way)
+                else:
+                    add_gap_ends(gaps, *way)
+    for wid, kind, ids, flags, lons, lats, limit, may_fill in moved:
+        flags = _at_signs(ends, wid, kind, ids, flags, lons, lats)
+        add_gap_ends(gaps, wid, kind, ids, flags, lons, lats, limit, may_fill)
+    return ends, gaps
+
+def _at_signs(ends, wid, kind, ids, flags, lons, lats):
+    if not CITY_LIMITS or flags.count(flags[0]) == len(flags):  # no change to move
+        return flags
+    return snap_to_signs(flags, lons, lats, before=_beyond(ends, ids[0], wid, kind, flags[0]),
+                         after=_beyond(ends, ids[-1], wid, kind, flags[-1]))
 
 HIGHWAY_RE = re.compile(r"[ ,T]highway=(\w+)")
 
 def build_roads(files, out_dir):
     fast_cells = URBAN_CELLS - SIGN_VILLAGE_CELLS
-    ends = road_ends(files, fast_cells)
+    ends, gaps = road_ends(files, fast_cells)
     tiles = defaultdict(dict)  # tile -> {way id: json}
     count, over_100 = 0, 0
     for path in files:
@@ -790,11 +903,11 @@ def build_roads(files, out_dir):
                 # instead of guessing it from a 50 limit (wrong in AL 40, GR 30 and on a signed 50 outside villages).
                 flags = None
                 if URBAN_CELLS:
-                    flags = _in_town(tags, kind, lons, lats, fast_cells)
-                    if CITY_LIMITS and flags.count(flags[0]) != len(flags):  # only then is there a change to move
-                        flags = snap_to_signs(flags, lons, lats,
-                                              before=_beyond(ends, nodes[0][0], wid, kind, flags[0]),
-                                              after=_beyond(ends, nodes[-1][0], wid, kind, flags[-1]))
+                    ids = [n[0] for n in nodes]
+                    flags = _at_signs(ends, wid, kind, ids, _in_town(tags, kind, lons, lats, fast_cells), lons, lats)
+                    if not all(flags) and _gap_road(tags, kind, limit):  # F-1366
+                        flags = fill_short_gaps(flags, lons, lats, _gap_behind(gaps, ids[0], wid, kind, GAP_LENGTHS[-1]),
+                                                _gap_behind(gaps, ids[-1], wid, kind, GAP_LENGTHS[-1]), wid)
                 base = kind.replace("_link", "")
                 street = base in ("residential", "living_street")
                 # F-0848: a road with a posted limit is split at the village edge too, when its town flag can differ
@@ -855,7 +968,7 @@ def build_roads(files, out_dir):
                     for key in tiles_for(lats[a:b + 1], lons[a:b + 1]):
                         tiles[key][pid] = road
                 count += 1
-    del ends  # memory: the tiles are packed next
+    del ends, gaps  # memory: the tiles are packed next
     os.makedirs(os.path.join(out_dir, "roads"), exist_ok=True)
     for (x, y), roads in tiles.items():
         payload = ("[" + ",".join(roads.values()) + "]").encode("utf-8")
