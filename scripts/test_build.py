@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Small tests of speed limit parsing (python3 -m unittest discover -s scripts -p 'test_*.py')."""
+import array
 import json
 import math
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -1076,6 +1078,58 @@ class ShortGapTest(unittest.TestCase):
 
     def setUp(self):
         self.addCleanup(build.CITY_LIMITS.clear)
+        self.by_houses = build._houses_by
+        patcher = mock.patch.object(build, "_houses_by", lambda lines: 2)  # the houses have their own tests below
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def with_houses(self, houses, *args):
+        """town() with the real buildings: [(metres along the road from node 15, metres aside)], read from a file."""
+        kx = 111320 * math.cos(math.radians(48.0001))
+        lines = [f"w{i} v1 Tbuilding=yes Nn1x{16 + 15 * self.STEP + m / kx:.7f}y{48.0001 + aside / 110540:.7f},n2x1y1\n"
+                 for i, (m, aside) in enumerate(houses)]
+        positions = array.array("i")
+        build._dense_cells(lines, positions)
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(build, "_houses_by", self.by_houses):
+            path = os.path.join(work, "houses-cz.bin")
+            with open(path, "wb") as f:
+                positions.tofile(f)
+            with mock.patch.object(build, "HOUSE_FILES", [path]):
+                try:
+                    return self.town(*args)
+                finally:
+                    build.HOUSES.clear()
+
+    def test_houses_by_the_gap(self):
+        # the gap: nodes 15–18, 0–112 m
+        for houses, filled in (([], False), ([(50, 30)], False), ([(50, 30), (60, -30)], True), ([(50, 30), (50, 30)], True),
+                               ([(50, 59), (60, -59)], True), ([(50, 59), (60, -61)], False),
+                               ([(-55, 0), (167, 0)], True), ([(-65, 0), (50, 10)], False), ([(177, 0), (50, 10)], False)):
+            for ways in ([(0, 40)], [(0, 16), (16, 40)], [(0, 15), (15, 18), (18, 40)], [(0, 15), (15, 16), (16, 17), (17, 18), (18, 40)]):
+                # drawn the other way round, the gap is one node further back: only the houses in its middle are the same
+                for reverse in ((), tuple(range(len(ways))))[:2 if max((abs(m - 55) for m, _ in houses), default=0) < 10 else 1]:
+                    with self.subTest(houses=houses, ways=ways, reverse=reverse):
+                        got = self.with_houses(houses, self.TWO, [], ways, reverse)
+                        self.assertEqual(len(got), 1 if filled else 2)
+
+    def test_houses_after_a_moved_edge(self):
+        # guessed 260 m apart; the sign at node 15 moves the second edge there, so the gap is 149 m and its houses are read
+        both = [(6, 10), (18, 28)]
+        with mock.patch.object(build, "GAP_SIGN", 0):
+            for ways in ([(0, 40)], [(0, 16), (16, 40)]):
+                self.assertEqual(self.with_houses([], both, ["0"], ways), [(6, 11), (15, 29)])
+                self.assertEqual(self.with_houses([(-75, 30), (-65, -30)], both, ["0"], ways), [(6, 29)])
+
+    def test_only_houses_by_gaps_are_kept(self):
+        with mock.patch.object(build, "GAP_CELLS", {(math.floor(16 / build.CELL_LON), math.floor(48.0001 / build.CELL_LAT))}), \
+                tempfile.TemporaryDirectory() as work:
+            path = os.path.join(work, "houses-cz.bin")
+            with open(path, "wb") as f:
+                array.array("i", [16000000, 48000100, 16100000, 48000100]).tofile(f)
+            with mock.patch.object(build, "HOUSE_FILES", [path]):
+                build.load_gap_houses()
+        self.addCleanup(build.HOUSES.clear)
+        self.assertEqual(sum(build.HOUSES.values(), []), [(16.0, 48.0001)])
 
     def test_filled(self):
         for reverse in ((), (0,)):
@@ -1192,25 +1246,25 @@ class ShortGapTest(unittest.TestCase):
         self.assertEqual(next(r["limit"] for r in roads.values() if 21 in r["nodes"][:-1]), 30)
 
     def test_road_goes_on_in_more_ways(self):
-        behind = lambda *ways: build._gap_behind({"x": list(ways), "y": [(2, "tertiary", (30, False, "x")), (5, "tertiary", (40, True, None))]},
+        behind = lambda *ways: build._gap_behind({"x": list(ways), "y": [(2, "tertiary", (30, False, "x", ())), (5, "tertiary", (40, True, None, ()))]},
                                                  "x", 1, "tertiary", 400)
-        near, far = (3, "tertiary", (0, False, None)), (4, "tertiary", (200, False, None))
+        near, far = (3, "tertiary", (0, False, None, ())), (4, "tertiary", (200, False, None, ()))
         self.assertEqual(behind(near, far)[0], 200)  # the farthest village counts
         self.assertEqual(behind(far, near)[0], 200)
         self.assertIsNone(behind(near, (4, "tertiary", None)))
-        self.assertIsNone(behind(near, (4, "tertiary", (401, False, None))))
+        self.assertIsNone(behind(near, (4, "tertiary", (401, False, None, ()))))
         self.assertEqual(behind(near, (4, "secondary", None))[0], 0)
-        self.assertEqual(behind((2, "tertiary", (30, False, "y")))[:2], (70, True))
-        self.assertIsNone(behind((2, "tertiary", (30, False, "x"))))  # a ring
+        self.assertEqual(behind((2, "tertiary", (30, False, "y", ())))[:2], (70, True))
+        self.assertIsNone(behind((2, "tertiary", (30, False, "x", ()))))  # a ring
         self.assertIsNone(behind())
 
     def test_counted_once(self):
         count = lambda *args: (build.TOWN_GAPS.clear(), self.town(*args), dict(build.TOWN_GAPS))[2]
         self.addCleanup(build.TOWN_GAPS.clear)
-        self.assertEqual(count(self.TWO, []), {"150": 1})
+        self.assertEqual(count(self.TWO, []), {"150": 1, "filled": 1})
         self.assertEqual(count([(6, 14), (20, 28)], []), {"200": 1})
         for reverse in ((), (0,), (1,), (0, 1, 2)):
-            self.assertEqual(count(self.TWO, [], [(0, 15), (15, 17), (17, 40)], reverse), {"150 ways": 1}, reverse)
+            self.assertEqual(count(self.TWO, [], [(0, 15), (15, 17), (17, 40)], reverse), {"150 ways": 1, "filled": 1}, reverse)
         self.assertEqual(count(self.TWO, [15, 18]), {"150 sign": 1})
         self.assertEqual(count([(6, 14)], []), {})
 
