@@ -6,7 +6,7 @@
   l=1 (light orange) from LEVEL1, l=2 (sharper red) from LEVEL2.
 - "places": castles, chateaux, ruins, viewpoints, waterfalls and motorests from sights.json.
 
-Output: v1/moto/{z}/{x}/{y}.pbf, zoom 8–12 (MapLibre overzooms 12 for closer views). Mapbox Vector Tile
+Output: v1/moto/{z}/{x}/{y}.pbf, zoom 7–12 (MapLibre overzooms 12 for closer views). Mapbox Vector Tile
 format written here by hand (no tippecanoe, no extra packages). Data © OpenStreetMap contributors, ODbL.
 """
 import glob
@@ -36,7 +36,7 @@ def fuel_places(path):
         raw = tags.get("brand") or tags.get("name") or tags.get("operator") or "Čerpací stanice"
         out.append((lon, lat, "ORLEN" if "benzina" in raw.lower() else raw, "fuel"))
     return out
-ZOOMS = range(8, 13)
+ZOOMS = range(7, 13)  # F-1393: from 7, trips over about 60 km are shown below zoom 8
 EXTENT, BUFFER = 4096, 64
 STEP = 20.0
 

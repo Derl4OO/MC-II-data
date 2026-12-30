@@ -180,6 +180,11 @@ jobs:
           (cd site && find v1 -type f | sort > ../zkouska/soubory-r2.txt) || true
           (cd pages && find v1 -type f | sort > ../zkouska/soubory-pages.txt) || true
           du -sm site pages > zkouska/velikost.txt || true
+          # F-1393: vrstva mapy po přibliženích (počet, bajty, největší dlaždice) a dlaždice 7 ke kontrole vzhledu.
+          for z in site/v1/moto/*/; do
+            find "$z" -name '*.pbf' -printf '%s\n' | awk -v z="$(basename "$z")" '{n++; s+=$1; if ($1>m) m=$1} END {print z, n, s, m}'
+          done | sort -n > zkouska/moto-priblizeni.txt || true
+          cp -r site/v1/moto/7 zkouska/moto-7 2>/dev/null || true
       - if: ${{ !cancelled() && inputs.zkouska }}
         uses: actions/upload-artifact@v4
         with:

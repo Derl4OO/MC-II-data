@@ -245,7 +245,7 @@ def _build(name, p):
              "layers": layers}
     if p.get("extras", True):
         style["sprite"] = SPRITE
-        style["sources"]["moto"] = {"type": "vector", "tiles": [MOTO_TILES], "minzoom": 8, "maxzoom": 12,
+        style["sources"]["moto"] = {"type": "vector", "tiles": [MOTO_TILES], "minzoom": 7, "maxzoom": 12,
                                     "attribution": "© přispěvatelé OpenStreetMap, MotoCesta"}
         style["sources"]["dem"] = {"type": "raster-dem", "tiles": [DEM_TILES], "encoding": "terrarium", "tileSize": 256,
                                    "maxzoom": 12, "attribution": "Terrain Tiles (Mapzen, AWS Open Data)"}

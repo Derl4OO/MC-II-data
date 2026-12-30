@@ -557,6 +557,34 @@ class MapLabelTest(unittest.TestCase):
                 self.assertEqual(field[0], "case", layer["id"])  # every name label goes through map_style.label
 
 
+class CurveTilesTest(unittest.TestCase):
+    """F-1393: curvy roads from zoom 7 in the tiles and in every style, places not before 10."""
+
+    def test_curves_from_seven_places_from_ten(self):
+        import tempfile
+        import moto_tiles
+        with tempfile.TemporaryDirectory() as out:
+            moto_tiles.build_tiles([(1, [(13.30, 49.40), (13.32, 49.42), (13.34, 49.41)])], [(13.3, 49.4, "Hrad", "castle")], out)
+            content = {}
+            for folder, _, files in os.walk(out):
+                for name in files:
+                    zoom = int(os.path.relpath(folder, out).split(os.sep)[1])
+                    with open(os.path.join(folder, name), "rb") as f:
+                        content[zoom] = content.get(zoom, b"") + f.read()
+        self.assertEqual(sorted(content), list(range(7, 13)))
+        for zoom, data in content.items():
+            self.assertIn(b"curves", data, zoom)
+            self.assertEqual(b"places" in data, zoom >= 10, zoom)
+
+    def test_style_asks_for_the_same_zooms(self):
+        import map_style
+        import moto_tiles
+        for look in map_style.LOOKS:
+            for name in map_style.PALETTES:
+                source = map_style.build_look(look, name)["sources"]["moto"]
+                self.assertEqual((source["minzoom"], source["maxzoom"]), (moto_tiles.ZOOMS[0], moto_tiles.ZOOMS[-1]))
+
+
 class BuildingCountriesTest(unittest.TestCase):
     """F-0712: villages by buildings where landuse is missing – the countries come from config/countries.json."""
 
