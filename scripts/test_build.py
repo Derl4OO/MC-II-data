@@ -1163,6 +1163,47 @@ class ShortGapTest(unittest.TestCase):
             got = build.fill_short_gaps(flags, lons, lats)
             self.assertTrue(all(b or not a for a, b in zip(flags, got)))
 
+    def test_no_limit_goes_up(self):
+        """Every piece of the road on random villages, ways and a border of regions: the same limit as before or lower."""
+        import random
+        rnd = random.Random(150)
+        regions = lambda lat, lon: {**build.RULES, "urban": 50 if lon < 16.0075 else 30}
+        filled = 0
+        for _ in range(150):
+            town = [rnd.random() < 0.6 for _ in range(41)]
+            cuts = sorted({0, 40, *rnd.sample(range(1, 40), rnd.randint(0, 5))})
+            lines = [f"w{w + 1} v1 Thighway=tertiary N" + ",".join(
+                f"n{i + 1}x{16 + i * self.STEP:.4f}y48.0001" for i in range(a, b + 1)) for w, (a, b) in enumerate(zip(cuts, cuts[1:]))]
+            got = []
+            for longest in (-1, 150):
+                with mock.patch.object(build, "is_urban", lambda cells, lon, lat: town[round((lon - 16) / self.STEP)]), \
+                        mock.patch.object(build, "region_rules", regions), mock.patch.object(build, "SHORT_GAP", longest):
+                    roads = _build_roads_from(lines, {(0, 0)})
+                got.append({n: r["limit"] for r in roads.values() for n in r["nodes"][:-1]})
+            self.assertTrue(all(got[1][n] <= got[0][n] for n in got[0]), (town, cuts))
+            filled += got[0] != got[1]
+        self.assertGreater(filled, 100)
+
+    def test_border_of_regions(self):
+        with mock.patch.object(build, "region_rules", lambda lat, lon: {**build.RULES, "urban": 50 if lon < 16.0075 else 30}):
+            nodes = ",".join(f"n{i + 1}x{16 + i * self.STEP:.4f}y48.0001" for i in range(41))
+            with mock.patch.object(build, "is_urban", lambda c, lon, lat: any(a <= round((lon - 16) / self.STEP) <= b for a, b in self.TWO)):
+                roads = _build_roads_from([f"w1 v1 Thighway=tertiary N{nodes}"], {(0, 0)})
+        self.assertEqual(next(r["limit"] for r in roads.values() if 21 in r["nodes"][:-1]), 30)
+
+    def test_road_goes_on_in_more_ways(self):
+        behind = lambda *ways: build._gap_behind({"x": list(ways), "y": [(2, "tertiary", (30, False, "x")), (5, "tertiary", (40, True, None))]},
+                                                 "x", 1, "tertiary", 400)
+        near, far = (3, "tertiary", (0, False, None)), (4, "tertiary", (200, False, None))
+        self.assertEqual(behind(near, far)[0], 200)  # the farthest village counts
+        self.assertEqual(behind(far, near)[0], 200)
+        self.assertIsNone(behind(near, (4, "tertiary", None)))
+        self.assertIsNone(behind(near, (4, "tertiary", (401, False, None))))
+        self.assertEqual(behind(near, (4, "secondary", None))[0], 0)
+        self.assertEqual(behind((2, "tertiary", (30, False, "y")))[:2], (70, True))
+        self.assertIsNone(behind((2, "tertiary", (30, False, "x"))))  # a ring
+        self.assertIsNone(behind())
+
     def test_counted_once(self):
         count = lambda *args: (build.TOWN_GAPS.clear(), self.town(*args), dict(build.TOWN_GAPS))[2]
         self.addCleanup(build.TOWN_GAPS.clear)

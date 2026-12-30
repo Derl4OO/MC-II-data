@@ -700,7 +700,12 @@ def fill_short_gaps(flags, lons, lats, before=None, after=None, wid=0):
             if metres <= GAP_LENGTHS[-1] and all(wid < other for other in ways):  # a gap over more ways counts once
                 name = next(str(length) for length in GAP_LENGTHS if metres <= length)
                 TOWN_GAPS[name + (" ways" if ways else "") + (" sign" if sign else "")] += 1
-            if metres <= SHORT_GAP and not sign:
+            # The joined piece takes the limit of the region where it starts (Belgium): no higher one behind the gap.
+            start = i
+            while start and filled[start - 1]:
+                start -= 1
+            same = end == last or region_rules(lats[start], lons[start]) == region_rules(lats[end], lons[end])
+            if metres <= SHORT_GAP and not sign and same:
                 filled[i:end] = [True] * (end - i)
                 if end == last:
                     filled[last] = True
