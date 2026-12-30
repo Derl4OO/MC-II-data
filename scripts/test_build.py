@@ -1116,7 +1116,7 @@ class ShortGapTest(unittest.TestCase):
         # guessed 260 m apart; the sign at node 15 moves the second edge there, so the gap is 149 m and its houses are read
         both = [(6, 10), (18, 28)]
         with mock.patch.object(build, "GAP_SIGN", 0):
-            for ways in ([(0, 40)], [(0, 16), (16, 40)]):
+            for ways in ([(0, 40)], [(0, 13), (13, 40)]):
                 self.assertEqual(self.with_houses([], both, ["0"], ways), [(6, 11), (15, 29)])
                 self.assertEqual(self.with_houses([(-75, 30), (-65, -30)], both, ["0"], ways), [(6, 29)])
 
