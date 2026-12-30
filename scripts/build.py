@@ -1032,6 +1032,7 @@ def build_roads(files, out_dir):
                         tiles[key][pid] = road
                 count += 1
     del ends, gaps  # memory: the tiles are packed next
+    HOUSES.clear()
     os.makedirs(os.path.join(out_dir, "roads"), exist_ok=True)
     for (x, y), roads in tiles.items():
         payload = ("[" + ",".join(roads.values()) + "]").encode("utf-8")
